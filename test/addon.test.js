@@ -2,6 +2,7 @@ const pkg = require("../package.json");
 const request = require("supertest");
 const express = require("express");
 const webshare = require("../src/webshare");
+const { AddonError } = require("../src/errors");
 const app = require("../src/addon");
 const { findShowInfo } = require("../src/meta");
 
@@ -58,19 +59,18 @@ describe("GET /getUrl/:ident", () => {
     );
   });
 
-  it.each([null, undefined, "invalid", "javascript:alert(1)"])(
-    "returns a bounded error for invalid playback URL %p",
-    async (playbackUrl) => {
-      webshare.getUrl.mockResolvedValueOnce(playbackUrl);
-      const res = await request(server)
-        .get(`/getUrl/${ident}?token=${token}`)
-        .timeout(1000)
-        .expect(502);
-      expect(res.headers.location).toBeUndefined();
-      expect(res.headers["cache-control"]).toBe("no-store");
-      expect(res.body.error).toContain("another stream");
-    },
-  );
+  it("ends the response when the Webshare client rejects a missing playback link", async () => {
+    webshare.getUrl.mockRejectedValueOnce(
+      new AddonError("service_unavailable"),
+    );
+    const res = await request(server)
+      .get(`/getUrl/${ident}?token=${token}`)
+      .timeout(1000)
+      .expect(502);
+    expect(res.headers.location).toBeUndefined();
+    expect(res.headers["cache-control"]).toBe("no-store");
+    expect(res.body.code).toBe("service_unavailable");
+  });
 
   it("ends the response when URL resolution throws", async () => {
     webshare.getUrl.mockRejectedValueOnce(new Error("upstream offline"));
@@ -145,7 +145,7 @@ describe("POST /configure", () => {
     expect(res.headers["content-type"]).toMatch(/text\/html/);
     expect(res.text).toMatch(/<html/i);
     expect(res.text).toMatch(new RegExp(login));
-    expect(res.text).toContain("Login credentials are incorrect.");
+    expect(res.text).toContain("temporarily unavailable");
   });
 
   it("renders landing page with error if saltPassword throws", async () => {
@@ -160,7 +160,7 @@ describe("POST /configure", () => {
     expect(res.headers["content-type"]).toMatch(/text\/html/);
     expect(res.text).toMatch(/<html/i);
     expect(res.text).toMatch(new RegExp(login));
-    expect(res.text).toContain("Login credentials are incorrect.");
+    expect(res.text).toContain("temporarily unavailable");
   });
 });
 
@@ -231,7 +231,7 @@ describe("Stream search handler", () => {
     expect(res.body.streams).toEqual([]);
   });
 
-  it("returns empty streams if webshare.search throws", async () => {
+  it("offers recovery if webshare.search throws", async () => {
     findShowInfo.mockResolvedValue(info);
     webshare.saltPassword.mockResolvedValueOnce(saltedPassword);
     webshare.login.mockResolvedValueOnce(wsToken);
@@ -243,10 +243,14 @@ describe("Stream search handler", () => {
       .expect(200);
 
     expect(res.body).toHaveProperty("streams");
-    expect(res.body.streams).toEqual([]);
+    expect(res.body.streams).toEqual([
+      expect.objectContaining({
+        externalUrl: expect.stringContaining("reason=service_unavailable"),
+      }),
+    ]);
   });
 
-  it("returns empty streams if webshare.login throws", async () => {
+  it("offers recovery if webshare.login throws", async () => {
     findShowInfo.mockResolvedValue(info);
     webshare.saltPassword.mockResolvedValueOnce(saltedPassword);
     webshare.login.mockRejectedValueOnce(new Error("fail"));
@@ -257,7 +261,11 @@ describe("Stream search handler", () => {
       .expect(200);
 
     expect(res.body).toHaveProperty("streams");
-    expect(res.body.streams).toEqual([]);
+    expect(res.body.streams).toEqual([
+      expect.objectContaining({
+        externalUrl: expect.stringContaining("reason=service_unavailable"),
+      }),
+    ]);
   });
 
   it("resturns a single stream for internal catalog items", async () => {

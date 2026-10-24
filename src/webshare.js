@@ -1,5 +1,11 @@
 const { performance } = require("node:perf_hooks");
 const { request } = require("./request");
+const { AddonError } = require("./errors");
+const {
+  readWebshareResponse,
+  requireValue,
+  valueOf,
+} = require("./webshareResponse");
 const md5 = require("nano-md5");
 const sha1 = require("sha1");
 const formencode = require("form-urlencoded");
@@ -8,9 +14,10 @@ const ptt = require("parse-torrent-title");
 const stringSimilarity = require("string-similarity");
 const { extractSeasonEpisode, extractLanguage } = require("./filenameParser");
 const { url } = require("./env");
+const { fileAvailability, isPlayableFile } = require("./fileAvailability");
 
 const headers = {
-  content_type: "application/x-www-form-urlencoded; charset=UTF-8",
+  "content-type": "application/x-www-form-urlencoded; charset=UTF-8",
   accept: "text/xml; charset=UTF-8",
 };
 
@@ -209,7 +216,6 @@ const compareStreams = (a, b) => {
 };
 
 const search = async (query, token) => {
-  console.log("Searching", query);
   const data = formencode({
     what: query,
     category: "video",
@@ -219,42 +225,31 @@ const search = async (query, token) => {
   const resp = await request("post", "https://webshare.cz/api/search/", data, {
     headers,
   });
-  const children = resp.body?.children;
-  if (!Array.isArray(children))
-    throw new Error("Invalid Webshare search response.");
-  const status = children.find((el) => el.name === "status")?.value;
-  if (status && status !== "OK") {
-    const error = new Error("Webshare search is temporarily unavailable.");
-    error.code = status;
-    throw error;
-  }
+  const children = readWebshareResponse(resp);
   const files = children.filter((el) => el.name == "file");
 
-  return files.map((el) => {
-    const ident = el.children.find((el) => el.name == "ident").value;
-    const size = el.children.find((el) => el.name == "size").value;
-    const posVotes = el.children.find(
-      (el) => el.name == "positive_votes",
-    ).value;
-    const negVotes = el.children.find(
-      (el) => el.name == "negative_votes",
-    ).value;
-    const name = el.children.find((el) => el.name == "name").value;
-    const password = el.children.find((el) => el.name == "password");
-    const img = el.children.find((el) => el.name == "img")?.value;
-    return {
-      ident,
-      name,
-      posVotes,
-      negVotes,
-      img,
-      size: parseInt(size, 10),
-      language: extractLanguage(name),
-      parsedTitle: ptt.parse(name),
-      SeasonEpisode: extractSeasonEpisode(name),
-      protected: password && password.value == "1",
-    };
-  });
+  return files
+    .filter((el) => isPlayableFile(fileAvailability(el.children)))
+    .map((el) => {
+      const ident = requireValue(el.children, "ident");
+      const size = requireValue(el.children, "size");
+      const posVotes = requireValue(el.children, "positive_votes");
+      const negVotes = requireValue(el.children, "negative_votes");
+      const name = requireValue(el.children, "name");
+      const img = valueOf(el.children, "img");
+      return {
+        ident,
+        name,
+        posVotes,
+        negVotes,
+        img,
+        size: parseInt(size, 10),
+        language: extractLanguage(name),
+        parsedTitle: ptt.parse(name),
+        SeasonEpisode: extractSeasonEpisode(name),
+        ...fileAvailability(el.children),
+      };
+    });
 };
 
 const webshare = {
@@ -265,11 +260,10 @@ const webshare = {
       formencode({ username_or_email: user }),
       { headers },
     );
-    const salt = saltResp.body.children.find((el) => el.name == "salt").value;
+    const salt = requireValue(readWebshareResponse(saltResp), "salt");
     return sha1(md5.crypt(password, salt));
   },
   login: async (user, saltedPassword) => {
-    console.log(`Logging in user ${user}`);
     const data = formencode({
       username_or_email: user,
       password: saltedPassword,
@@ -278,18 +272,25 @@ const webshare = {
     const resp = await request("post", "https://webshare.cz/api/login/", data, {
       headers,
     });
-    if (
-      resp.statusCode != 200 ||
-      resp.body.children.find((el) => el.name == "status").value != "OK"
-    ) {
-      throw Error("Cannot log in to Webshare.cz, invalid login credentials");
-    }
-    return resp.body.children.find((el) => el.name == "token").value;
+    return requireValue(readWebshareResponse(resp), "token");
   },
 
-  directSearch: async (query, token) => {
-    return await search(query, token);
+  directSearch: async (query, token) => search(query, token),
+
+  validateSession: async (token) => {
+    // The official web client clears authentication on GET_USER_DATA_1.
+    // https://webshare.cz/includes.php (ws.User.load)
+    const response = await request(
+      "post",
+      "https://webshare.cz/api/user_data/",
+      formencode({ wst: token, skip_vip_check: 0 }),
+      { headers },
+    );
+    requireValue(readWebshareResponse(response), "id");
+    return true;
   },
+
+  search,
 
   getById: async (id, token) => {
     const data = formencode({ ident: id, wst: token });
@@ -299,15 +300,17 @@ const webshare = {
       data,
       { headers },
     );
-    const children = resp.body.children;
+    const children = readWebshareResponse(resp);
 
-    const size = children.find((el) => el.name == "size").value;
-    const posVotes = children.find((el) => el.name == "positive_votes").value;
-    const negVotes = children.find((el) => el.name == "negative_votes").value;
-    const filename = children.find((el) => el.name == "name").value;
-    const desc = children.find((el) => el.name == "description").value;
+    const size = requireValue(children, "size");
+    if (!Number.isFinite(Number(size)) || Number(size) < 0)
+      throw new AddonError("service_unavailable");
+    const posVotes = valueOf(children, "positive_votes") || "0";
+    const negVotes = valueOf(children, "negative_votes") || "0";
+    const filename = requireValue(children, "name");
+    const desc = valueOf(children, "description") || "";
     const password = children.find((el) => el.name == "password");
-    const stripe = children.find((el) => el.name == "stripe")?.value;
+    const stripe = valueOf(children, "stripe");
 
     const lang = extractLanguage(filename);
     const parsedTitle = ptt.parse(filename);
@@ -391,14 +394,7 @@ const webshare = {
       data,
       { headers },
     );
-    const status = resp?.body?.children?.find(
-      (el) => el.name == "status",
-    )?.value;
-    if (status == "OK") {
-      return resp?.body?.children?.find((el) => el.name == "link")?.value; //url
-    } else {
-      return null;
-    }
+    return requireValue(readWebshareResponse(resp), "link");
   },
 };
 module.exports = webshare;
