@@ -1,6 +1,7 @@
 const { performance } = require("node:perf_hooks");
 const { request } = require("./request");
 const { AddonError } = require("./errors");
+const { createTTLCache } = require("./cache");
 const {
   readWebshareResponse,
   requireValue,
@@ -23,6 +24,13 @@ const {
   sameRelevanceGroup,
   comparePreferredLanguage,
 } = require("./preferences");
+
+const PLAYBACK_URL_TTL_MS = 10 * 60 * 1000;
+const playbackUrlCache = createTTLCache({
+  name: "playback-links",
+  ttl: PLAYBACK_URL_TTL_MS,
+  maxEntries: 500,
+});
 
 const headers = {
   "content-type": "application/x-www-form-urlencoded; charset=UTF-8",
@@ -391,20 +399,25 @@ const webshare = {
       .map(({ stream }) => stream);
   },
 
-  getUrl: async (ident, token) => {
-    const data = formencode({
-      ident,
-      download_type: "video_stream",
-      force_https: 1,
-      wst: token,
-    });
-    const resp = await request(
-      "post",
-      "https://webshare.cz/api/file_link/",
-      data,
-      { headers },
-    );
-    return requireValue(readWebshareResponse(resp), "link");
-  },
+  getUrl: (ident, token) =>
+    playbackUrlCache.get(JSON.stringify([ident, token]), async () => {
+      const data = formencode({
+        ident,
+        download_type: "video_stream",
+        force_https: 1,
+        wst: token,
+      });
+      const resp = await request(
+        "post",
+        "https://webshare.cz/api/file_link/",
+        data,
+        { headers },
+      );
+      return requireValue(readWebshareResponse(resp), "link");
+    }),
 };
-module.exports = webshare;
+module.exports = {
+  ...webshare,
+  clearPlaybackUrlCache: playbackUrlCache.clear,
+  PLAYBACK_URL_TTL_MS,
+};

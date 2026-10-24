@@ -1,3 +1,5 @@
+const { clearTokenCache } = require("../src/auth");
+beforeEach(() => clearTokenCache());
 const request = require("supertest");
 const webshare = require("../src/webshare");
 const { findShowInfo } = require("../src/meta");
@@ -37,7 +39,8 @@ test.each([
       `configure?reason=${code}`,
     );
     expect(res.body.streams[0].url).toBeUndefined();
-    expect(res.body.cacheMaxAge).toBe(0);
+    expect(res.body.cacheMaxAge).toBeUndefined();
+    expect(res.headers["cache-control"]).toBe("private, no-store");
   },
 );
 

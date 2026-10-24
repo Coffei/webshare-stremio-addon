@@ -43,3 +43,28 @@ See [Stremion Addon SDK](https://github.com/Stremio/stremio-addon-sdk) for more 
 
 Code is formatted with [Prettier](https://prettier.io/docs/install). Use `npm run format` to format
 the code or `npm run check-formatting` to check for any formatting issues.
+
+Caches log aggregate summaries at most once per minute when
+accessed. Counts are cumulative for each cache instance: `hits` reuse a completed
+value, `misses` start a load, and `coalesced` requests share an existing load.
+`expirations` count expired entries encountered during lookup; `evictions` count
+entries removed at capacity, excluding explicit invalidations and clears.
+`size` is the number of resident entries (including pending loads and expired
+entries awaiting lookup or eviction), and `maxEntries` is the capacity. Summaries
+contain no cache keys, credentials, tokens, or cached values. Idle caches do not log.
+
+Authentication is checked through Webshare's `user_data` endpoint, following its
+web client. An access-denied response discards the cached session and retries login
+once when saved credentials are available. Playback requests carry only a token,
+so a rejected token returns `auth_expired` with a setup link in JSON. Stremio Web's
+player reports a playback error without displaying that JSON help link.
+Successful checks are shared for 30 seconds in a bounded cache; revocation may
+take up to that long to be noticed.
+Only the validation result is cached, without storing returned account details.
+Premium status does not determine whether a session is authenticated.
+
+Playback URLs are cached on the server for 10 minutes, separately for each file
+and token, with at most 500 entries. Concurrent lookups share one Webshare request;
+failed lookups and invalid URLs are not cached. Session validation runs before
+returning a cached link. Redirect responses remain private and uncacheable by
+browsers or shared HTTP caches.

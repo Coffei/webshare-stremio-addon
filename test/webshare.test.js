@@ -508,6 +508,7 @@ describe("exclude TV episodes when searching for movies - real world examples", 
 describe("playback link responses", () => {
   beforeEach(() => {
     jest.resetAllMocks();
+    webshare.clearPlaybackUrlCache();
   });
 
   const fileLinkResponse = (link) => ({

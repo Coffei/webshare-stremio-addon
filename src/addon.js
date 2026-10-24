@@ -1,6 +1,7 @@
 const pkg = require("../package.json");
 const { addonBuilder, getRouter } = require("stremio-addon-sdk");
 const webshare = require("./webshare");
+const { withToken, validateToken } = require("./auth");
 const { findShowInfo, findShowInfoInTmdb } = require("./meta");
 const express = require("express");
 const path = require("path");
@@ -92,70 +93,43 @@ const manifest = {
 
 const builder = new addonBuilder(manifest);
 
-const getToken = async (config) => {
-  if (
-    typeof config.login !== "string" ||
-    !config.login.trim() ||
-    ![config.saltedPassword, config.password].some(
-      (value) => typeof value === "string" && value,
-    )
-  ) {
-    throw new AddonError("invalid_credentials");
-  }
-  if (config.saltedPassword) {
-    return await webshare.login(config.login, config.saltedPassword);
-  } else {
-    const saltedPassword = await webshare.saltPassword(
-      config.login,
-      config.password,
-    );
-    return await webshare.login(config.login, saltedPassword);
-  }
-};
-
 builder.defineStreamHandler(async function (args) {
   try {
     const code = helpCode(args.id);
     if (code)
       return {
         streams: [recoveryStream(new AddonError(code))],
-        cacheMaxAge: 0,
       };
     if (args.id.startsWith("tt")) {
       const info = await findShowInfo(args.type, args.id);
       if (info) {
-        const wsToken = await getToken(args.config || {});
-        const streams = await webshare.search(
-          info,
-          wsToken,
-          args.config,
+        const streams = await withToken(args.config || {}, (token) =>
+          webshare.search(info, token, args.config),
         );
 
         return { streams: streams };
       }
     } else if (args.id.startsWith("coffei.webshare:")) {
       const wsId = args.id.substring(16);
-      const wsToken = await getToken(args.config || {});
-      const info = await webshare.getById(wsId, wsToken);
-      if (!isPlayableFile(info)) return { streams: [] };
-      return {
-        streams: [
-          {
-            ident: wsId,
-            ...buildStreamMetadata(info),
-            url: streamUrl(wsId, wsToken),
-          },
-        ],
-      };
+      return await withToken(args.config || {}, async (token) => {
+        const info = await webshare.getById(wsId, token);
+        if (!isPlayableFile(info)) return { streams: [] };
+        return {
+          streams: [
+            {
+              ident: wsId,
+              ...buildStreamMetadata(info),
+              url: streamUrl(wsId, token),
+            },
+          ],
+        };
+      });
     } else if (args.id.startsWith("tmdb:")) {
       const id = args.id.substring(5);
       const info = await findShowInfoInTmdb(args.type, id);
       if (info) {
-        const wsToken = await getToken(args.config || {});
-        const streams = await webshare.search(
-          info,
-          wsToken,
-          args.config,
+        const streams = await withToken(args.config || {}, (token) =>
+          webshare.search(info, token, args.config),
         );
 
         return { streams: streams };
@@ -165,15 +139,16 @@ builder.defineStreamHandler(async function (args) {
     }
   } catch (error) {
     logError("Stream request failed:", error);
-    return { streams: [recoveryStream(error)], cacheMaxAge: 0 };
+    return { streams: [recoveryStream(error)] };
   }
   return { streams: [] };
 });
 
 builder.defineCatalogHandler(async function (args) {
   try {
-    const wsToken = await getToken(args.config || {});
-    const streams = await webshare.directSearch(args.extra.search, wsToken);
+    const streams = await withToken(args.config || {}, (token) =>
+      webshare.directSearch(args.extra.search, token),
+    );
     return {
       metas: streams.filter(isPlayableFile).map((s) => ({
         id: `coffei.webshare:${s.ident}`,
@@ -181,7 +156,7 @@ builder.defineCatalogHandler(async function (args) {
         poster: s.img || new URL("mystatic/logo.png", url).toString(),
         type: args.type,
       })),
-      cacheMaxAge: 60 * 60 * 1000,
+      cacheMaxAge: 60 * 60,
     };
   } catch (error) {
     const failure = logError("Catalog request failed:", error);
@@ -195,8 +170,9 @@ builder.defineMetaHandler(async function (args) {
     if (code) return { meta: recoveryMeta(code, args.type), cacheMaxAge: 0 };
     if (args.id.startsWith("coffei.webshare:")) {
       const wsId = args.id.substring(16);
-      const wsToken = await getToken(args.config || {});
-      const info = await webshare.getById(wsId, wsToken);
+      const info = await withToken(args.config || {}, (token) =>
+        webshare.getById(wsId, token),
+      );
       if (!isPlayableFile(info)) return { meta: {} };
       return Promise.resolve({
         meta: {
@@ -222,6 +198,12 @@ builder.defineMetaHandler(async function (args) {
 });
 
 const app = express();
+
+app.use((req, res, next) => {
+  if (req.path.includes("/stream/"))
+    res.set("Cache-Control", "private, no-store");
+  next();
+});
 
 // Add the Stremio router for handling addon endpoints - getRouter converts it to express routers
 app.use(getRouter(builder.getInterface()));
@@ -336,9 +318,9 @@ app.post("/configure", async (req, res) => {
 // Custom getUrl endpoint
 app.get("/getUrl/:ident", async (req, res) => {
   try {
+    await validateToken(req.query.token);
     const ident = req.params.ident;
     const url = await webshare.getUrl(ident, req.query.token);
-    if (url === null) throw new AddonError("file_missing");
     res.set("Cache-Control", "private, no-store");
     res.redirect(url);
   } catch (error) {

@@ -13,7 +13,10 @@ const fatal = (code) =>
     node("message", "SECRET token=do-not-display"),
   );
 
-beforeEach(() => jest.resetAllMocks());
+beforeEach(() => {
+  jest.resetAllMocks();
+  webshare.clearPlaybackUrlCache();
+});
 
 test.each([
   [
