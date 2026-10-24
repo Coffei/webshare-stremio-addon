@@ -15,6 +15,7 @@ const stringSimilarity = require("string-similarity");
 const { extractSeasonEpisode, extractLanguage } = require("./filenameParser");
 const { buildStreamMetadata } = require("./streamMetadata");
 const { url } = require("./env");
+const { streamUrl } = require("./streamUrl");
 const { fileAvailability, isPlayableFile } = require("./fileAvailability");
 
 const headers = {
@@ -131,7 +132,7 @@ const mapToStream = (item, matchScores, token) => {
     ident: item.ident,
     titleYear: matchScores.titleYear,
     itemTitleYear: matchScores.itemTitleYear,
-    url: url + "getUrl/" + item.ident + "?token=" + token,
+    url: streamUrl(item.ident, token),
     match: matchScores.titleMatch,
     strongMatch,
     fulltextMatch,
@@ -285,6 +286,8 @@ const webshare = {
       { headers },
     );
     const children = readWebshareResponse(resp);
+    const availability = fileAvailability(children);
+    if (!isPlayableFile(availability)) return null;
 
     const size = requireValue(children, "size");
     if (!Number.isFinite(Number(size)) || Number(size) < 0)
@@ -293,7 +296,6 @@ const webshare = {
     const negVotes = valueOf(children, "negative_votes") || "0";
     const filename = requireValue(children, "name");
     const desc = valueOf(children, "description") || "";
-    const password = children.find((el) => el.name == "password");
     const stripe = valueOf(children, "stripe");
 
     const lang = extractLanguage(filename);
@@ -303,7 +305,7 @@ const webshare = {
       season != null && episode != null
         ? `S${String(season).padStart(2, "0")}E${String(episode).padStart(2, "0")}`
         : "";
-    const name = `${title || filename} ${seasonEpisode}`;
+    const name = `${title || filename} ${seasonEpisode}`.trim();
 
     const description =
       filename +
@@ -323,8 +325,8 @@ const webshare = {
       size: parseInt(size, 10),
       language: lang,
       parsedTitle,
-      SeasonEpisode: extractSeasonEpisode(name),
-      protected: password && password.value == "1",
+      SeasonEpisode: extractSeasonEpisode(filename),
+      ...availability,
     };
   },
 
