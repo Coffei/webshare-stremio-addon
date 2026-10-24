@@ -17,6 +17,12 @@ const { buildStreamMetadata } = require("./streamMetadata");
 const { url } = require("./env");
 const { streamUrl } = require("./streamUrl");
 const { fileAvailability, isPlayableFile } = require("./fileAvailability");
+const {
+  normalizePreferences,
+  withinLimits,
+  sameRelevanceGroup,
+  comparePreferredLanguage,
+} = require("./preferences");
 
 const headers = {
   "content-type": "application/x-www-form-urlencoded; charset=UTF-8",
@@ -130,6 +136,7 @@ const mapToStream = (item, matchScores, token) => {
   return {
     ...buildStreamMetadata(item, { strongMatch }),
     ident: item.ident,
+    language: item.language,
     titleYear: matchScores.titleYear,
     itemTitleYear: matchScores.itemTitleYear,
     url: streamUrl(item.ident, token),
@@ -333,7 +340,8 @@ const webshare = {
   // improve movie query by adding year with movies
   // search localized names too
   // we could also combine multiple different queries to get better results
-  search: async (showInfo, token) => {
+  search: async (showInfo, token, inputPreferences = {}) => {
+    const preferences = normalizePreferences(inputPreferences);
     const queries = getQueries(showInfo);
 
     // Get all results from different queries
@@ -358,13 +366,29 @@ const webshare = {
     );
 
     return results
+      .filter(isPlayableFile)
       .map((item) => {
         const matchScores = calculateMatchScores(item, showInfo);
-        return mapToStream(item, matchScores, token);
+        return {
+          stream: mapToStream(item, matchScores, token),
+          withinLimits: withinLimits(item, preferences),
+        };
       })
-      .filter((item) => shouldIncludeResult(item, showInfo))
-      .sort(compareStreams)
-      .slice(0, 100);
+      .filter(({ stream }) => shouldIncludeResult(stream, showInfo))
+      .sort((a, b) => {
+        // Prefer size and resolution within the same relevance group, keeping
+        // over-limit streams as fallbacks without promoting weaker title matches.
+        if (sameRelevanceGroup(a.stream, b.stream)) {
+          const quality = Number(b.withinLimits) - Number(a.withinLimits);
+          if (quality) return quality;
+        }
+        return (
+          comparePreferredLanguage(a.stream, b.stream, preferences) ||
+          compareStreams(a.stream, b.stream)
+        );
+      })
+      .slice(0, 100)
+      .map(({ stream }) => stream);
   },
 
   getUrl: async (ident, token) => {
