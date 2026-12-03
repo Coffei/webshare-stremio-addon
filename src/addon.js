@@ -1,12 +1,37 @@
 const pkg = require("../package.json");
 const { addonBuilder, getRouter } = require("stremio-addon-sdk");
-const { saltPassword, login, search, getById, getUrl } = require("./webshare");
+const webshare = require("./webshare");
 const { searchStreams } = require("./streams");
+const { withToken } = require("./auth");
 const { findShowInfo, findShowInfoInTmdb } = require("./meta");
 const express = require("express");
 const path = require("path");
 const landingTemplate = require("./html/landingTemplate");
+const {
+  AddonError,
+  classifyError,
+  getFailure,
+  isFailureCode,
+} = require("./errors");
+const {
+  recoveryStream,
+  recoveryMeta,
+  recoveryUrl,
+  helpCode,
+} = require("./recovery");
+const installationTemplate = require("./html/installationTemplate");
+const { getCopy } = require("./html/setupCopy");
+const {
+  LANGUAGE_OPTIONS,
+  RESOLUTION_OPTIONS,
+  normalizePreferences,
+  validatePreferences,
+  serializePreferences,
+} = require("./preferences");
 const { host, url } = require("./env");
+const { formatStreamPresentation } = require("./streamPresentation");
+const { isPlayableFile } = require("./fileAvailability");
+const { streamUrl } = require("./streamUrl");
 const dev = process.argv.includes("--dev") == 1 ? "Dev" : "";
 
 // Docs: https://github.com/Stremio/stremio-addon-sdk/blob/master/docs/api/responses/manifest.md
@@ -51,6 +76,25 @@ const manifest = {
       title: "Enable direct file search",
       default: true,
     },
+    {
+      key: "preferredLanguage",
+      type: "select",
+      title: "Preferred audio language (inferred from filenames)",
+      options: LANGUAGE_OPTIONS,
+      default: "any",
+    },
+    {
+      key: "maxResolution",
+      type: "select",
+      title: "Maximum resolution",
+      options: RESOLUTION_OPTIONS,
+      default: "any",
+    },
+    {
+      key: "maxFileSizeGb",
+      type: "number",
+      title: "Maximum file size in GB (optional)",
+    },
   ],
   stremioAddonsConfig: {
     issuer: "https://stremio-addons.net",
@@ -61,42 +105,45 @@ const manifest = {
 
 const builder = new addonBuilder(manifest);
 
-const getToken = async (config) => {
-  if (config.saltedPassword) {
-    return await login(config.login, config.saltedPassword);
-  } else {
-    const salted = await saltPassword(config.login, config.password);
-    return await login(config.login, salted);
-  }
-};
-
 builder.defineStreamHandler(async function (args) {
   try {
+    const code = helpCode(args.id);
+    if (code)
+      return {
+        streams: [recoveryStream(new AddonError(code))],
+        cacheMaxAge: 0,
+      };
     if (args.id.startsWith("tt")) {
       const info = await findShowInfo(args.type, args.id);
       if (info) {
-        const wsToken = await getToken(args.config || {});
-        const streams = await searchStreams(info, wsToken);
+        const streams = await withToken(args.config || {}, (token) =>
+          searchStreams(info, token, normalizePreferences(args.config)),
+        );
 
         return { streams: streams };
       }
     } else if (args.id.startsWith("coffei.webshare:")) {
       const wsId = args.id.substring(16);
-      const wsToken = await getToken(args.config || {});
-      return {
-        streams: [
-          {
-            ident: wsId,
-            url: url + "getUrl/" + wsId + "?token=" + wsToken,
-          },
-        ],
-      };
+      return await withToken(args.config || {}, async (token) => {
+        const info = await webshare.getById(wsId, token);
+        if (!isPlayableFile(info)) return { streams: [] };
+        return {
+          streams: [
+            {
+              ident: wsId,
+              ...formatStreamPresentation(info),
+              url: streamUrl(wsId, token),
+            },
+          ],
+        };
+      });
     } else if (args.id.startsWith("tmdb:")) {
       const id = args.id.substring(5);
       const info = await findShowInfoInTmdb(args.type, id);
       if (info) {
-        const wsToken = await getToken(args.config || {});
-        const streams = await searchStreams(info, wsToken);
+        const streams = await withToken(args.config || {}, (token) =>
+          searchStreams(info, token, normalizePreferences(args.config)),
+        );
 
         return { streams: streams };
       }
@@ -104,50 +151,44 @@ builder.defineStreamHandler(async function (args) {
       return { streams: [] };
     }
   } catch (error) {
-    console.error(
-      "Error to get streams: ",
-      error.code,
-      error.message,
-      error.stack,
-    );
+    console.error("Stream request failed:", classifyError(error).code);
+    return { streams: [recoveryStream(error)], cacheMaxAge: 0 };
   }
   return { streams: [] };
 });
 
 builder.defineCatalogHandler(async function (args) {
-  const config = args.config || {};
-  if (config.enableSearch === false) {
-    return { metas: [] };
-  }
+  if (args.config?.enableSearch === false) return { metas: [] };
   try {
-    const wsToken = await getToken(config);
-    const streams = await search(args.extra.search, wsToken);
+    const streams = await withToken(args.config || {}, (token) =>
+      webshare.search(args.extra.search, token),
+    );
     return {
-      metas: streams.map((s) => ({
+      metas: streams.filter(isPlayableFile).map((s) => ({
         id: `coffei.webshare:${s.ident}`,
         name: s.name,
-        poster: s.img,
+        poster: s.img || new URL("mystatic/logo.png", url).toString(),
         type: args.type,
       })),
-      cacheMaxAge: 60 * 60 * 1000,
+      cacheMaxAge: 60 * 60,
     };
   } catch (error) {
-    console.error(
-      "Error while getting catalog items: ",
-      error.code,
-      error.message,
-      error.stack,
-    );
+    const failure = classifyError(error);
+    console.error("Catalog request failed:", failure.code);
+    return { metas: [recoveryMeta(failure.code, args.type)], cacheMaxAge: 0 };
   }
-  return { metas: [] };
 });
 
 builder.defineMetaHandler(async function (args) {
   try {
+    const code = helpCode(args.id);
+    if (code) return { meta: recoveryMeta(code, args.type), cacheMaxAge: 0 };
     if (args.id.startsWith("coffei.webshare:")) {
       const wsId = args.id.substring(16);
-      const wsToken = await getToken(args.config || {});
-      const info = await getById(wsId, wsToken);
+      const info = await withToken(args.config || {}, (token) =>
+        webshare.getById(wsId, token),
+      );
+      if (!isPlayableFile(info)) return { meta: {} };
       return Promise.resolve({
         meta: {
           id: args.id,
@@ -163,17 +204,22 @@ builder.defineMetaHandler(async function (args) {
       return Promise.resolve({ meta: {} });
     }
   } catch (error) {
-    console.error(
-      "Error while getting meta: ",
-      error.code,
-      error.message,
-      error.stack,
-    );
+    const failure = classifyError(error);
+    console.error("Metadata request failed:", failure.code);
+    return {
+      meta: { ...recoveryMeta(failure.code, args.type), id: args.id },
+      cacheMaxAge: 0,
+    };
   }
-  return { meta: {} };
 });
 
 const app = express();
+
+app.use((req, res, next) => {
+  if (req.path.includes("/stream/"))
+    res.set("Cache-Control", "private, no-store");
+  next();
+});
 
 // Add the Stremio router for handling addon endpoints - getRouter converts it to express routers
 app.use(getRouter(builder.getInterface()));
@@ -201,30 +247,63 @@ app.use(express.urlencoded({ extended: true }));
 
 // Add root route to serve the landing page
 app.get(["/configure", "/"], (req, res) => {
-  const landingHTML = landingTemplate(manifest);
+  const error = isFailureCode(req.query.reason)
+    ? getFailure(req.query.reason)
+    : undefined;
+  const landingHTML = landingTemplate(manifest, error, {}, req.query.lang);
+  res.set({ "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" });
   res.setHeader("content-type", "text/html");
   res.end(landingHTML);
 });
 
-// Finish installation - salt the password and redirect to install/update the plugin
+// Verify credentials and show an installation handoff with a manual fallback.
 app.post("/configure", async (req, res) => {
-  const {
-    login: userLogin,
-    password: userPassword,
-    install,
-    enableSearch,
-  } = req.body;
+  res.set({ "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" });
+  const { preferences, invalidFields } = validatePreferences(req.body);
+  if (invalidFields.length) {
+    return res
+      .status(400)
+      .type("html")
+      .send(
+        landingTemplate(
+          manifest,
+          {
+            code: "INVALID_PREFERENCES",
+            message: getCopy(req.body.lang).invalidPreferences,
+            fields: invalidFields,
+          },
+          req.body,
+          req.body.lang,
+          true,
+        ),
+      );
+  }
+  const { login, password, install, enableSearch } = req.body;
   let salted;
   let token;
+  let failure;
   try {
-    salted = await saltPassword(userLogin, userPassword);
-    token = await login(userLogin, salted);
-  } catch (e) {}
+    if (
+      typeof login !== "string" ||
+      !login.trim() ||
+      typeof password !== "string" ||
+      !password
+    ) {
+      throw new AddonError("invalid_credentials");
+    }
+    salted = await webshare.saltPassword(login, password);
+    token = await webshare.login(login, salted);
+    if (!token) throw new AddonError("service_unavailable");
+  } catch (error) {
+    failure = classifyError(error);
+    console.error("Configuration failed:", failure.code);
+  }
   if (token) {
     const config = {
-      login: userLogin,
+      login,
       saltedPassword: salted,
-      enableSearch: !!enableSearch,
+      enableSearch: Boolean(enableSearch),
+      ...serializePreferences(preferences),
     };
 
     const manifestPath = `${encodeURIComponent(JSON.stringify(config))}/manifest.json`;
@@ -233,13 +312,22 @@ app.post("/configure", async (req, res) => {
     const desktopUrl = `stremio://${host}/${manifestPath}`;
     const webUrl = `https://web.stremio.com/#/addons?addon=${encodeURIComponent(httpManifestUrl)}`;
 
-    if (install === "web") {
-      res.redirect(webUrl);
-    } else {
-      res.redirect(desktopUrl);
-    }
+    const html = installationTemplate(
+      manifest,
+      { httpManifestUrl, desktopUrl, webUrl },
+      req.body.lang,
+      install === "web" ? "web" : "desktop",
+    );
+    res.type("html").send(html);
   } else {
-    const landingHTML = landingTemplate(manifest, true, { login: userLogin });
+    const landingHTML = landingTemplate(
+      manifest,
+      failure,
+      req.body,
+      req.body.lang,
+      true,
+    );
+    res.set("Cache-Control", "no-store");
     res.setHeader("content-type", "text/html");
     res.end(landingHTML);
   }
@@ -249,27 +337,29 @@ app.post("/configure", async (req, res) => {
 app.get("/getUrl/:ident", async (req, res) => {
   try {
     const ident = req.params.ident;
-    const streamUrl = await getUrl(ident, req.query.token);
-
-    if (!streamUrl) {
-      res.status(404).send("Unable to resolve Webshare file link");
-      return;
+    const url = await webshare.getUrl(ident, req.query.token);
+    if (url === null) throw new AddonError("file_missing");
+    let playbackUrl;
+    try {
+      playbackUrl = new URL(url);
+    } catch (e) {}
+    if (!playbackUrl || !["http:", "https:"].includes(playbackUrl.protocol)) {
+      throw new AddonError("service_unavailable");
     }
 
-    const now = new Date();
-    // Expires 5 hours from now.
-    const expiration = new Date(now.getTime() + 5 * 60 * 60 * 1000);
-    res.set("Expires", expiration.toUTCString());
-    res.set("Last-Modified", now.toUTCString());
-    res.set(
-      "Cache-Control",
-      "max-age=18000, must-revalidate, proxy-revalidate",
-    );
-
-    res.redirect(streamUrl);
+    res.set("Cache-Control", "private, no-store");
+    res.redirect(url);
   } catch (error) {
-    console.error("Error in getUrl: ", error.code, error.message, error.stack);
-    res.status(502).send("Error while resolving Webshare file link");
+    const failure = classifyError(error);
+    console.error("Playback request failed:", failure.code);
+    res
+      .status(failure.status)
+      .set("Cache-Control", "no-store")
+      .json({
+        error: failure.message,
+        code: failure.code,
+        help: recoveryUrl(failure.code),
+      });
   }
 });
 

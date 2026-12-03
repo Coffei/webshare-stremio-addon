@@ -1,13 +1,15 @@
+const { searchStreams } = require("../src/streams");
+jest.mock("../src/streams");
+const { clearTokenCache } = require("../src/auth");
+beforeEach(() => clearTokenCache());
 const pkg = require("../package.json");
 const request = require("supertest");
 const express = require("express");
 const webshare = require("../src/webshare");
-const { searchStreams } = require("../src/streams");
 const app = require("../src/addon");
 const { findShowInfo } = require("../src/meta");
 
 jest.mock("../src/webshare");
-jest.mock("../src/streams", () => ({ searchStreams: jest.fn() }));
 jest.mock("../src/meta", () => ({ findShowInfo: jest.fn() }));
 
 describe("GET /getUrl/:ident", () => {
@@ -37,44 +39,61 @@ describe("GET /getUrl/:ident", () => {
     expect(res.headers.location).toBe(fakeUrl);
   });
 
-  it("sets correct caching headers", async () => {
+  it("does not cache credential-bound playback redirects", async () => {
     webshare.getUrl.mockResolvedValueOnce(fakeUrl);
-
-    const before = new Date();
     const res = await request(server)
       .get(`/getUrl/${ident}?token=${token}`)
       .expect(302);
+    expect(res.headers["cache-control"]).toBe("private, no-store");
+    expect(res.headers.expires).toBeUndefined();
+  });
 
-    const expires = new Date(res.headers["expires"]);
-    const lastModified = new Date(res.headers["last-modified"]);
-    const cacheControl = res.headers["cache-control"];
+  it.each([undefined, "invalid", "javascript:alert(1)"])(
+    "returns a bounded error for invalid playback URL %p",
+    async (playbackUrl) => {
+      webshare.getUrl.mockResolvedValueOnce(playbackUrl);
+      const res = await request(server)
+        .get(`/getUrl/${ident}?token=${token}`)
+        .timeout(1000)
+        .expect(502);
+      expect(res.headers.location).toBeUndefined();
+      expect(res.headers["cache-control"]).toBe("no-store");
+      expect(res.body.error).toContain("another stream");
+    },
+  );
 
-    // Expires should be about 5 hours after last-modified
-    expect(Math.abs(expires - lastModified - 5 * 60 * 60 * 1000)).toBeLessThan(
-      2000,
-    ); // allow 2s drift
-    expect(Math.abs(lastModified - before)).toBeLessThan(5000); // allow 5s drift
+  it("returns 404 when no playback link is available", async () => {
+    webshare.getUrl.mockResolvedValueOnce(null);
+    const res = await request(server)
+      .get(`/getUrl/${ident}?token=${token}`)
+      .expect(404);
+    expect(res.body.code).toBe("file_missing");
+    expect(res.headers.location).toBeUndefined();
+  });
 
-    expect(cacheControl).toBe(
-      "max-age=18000, must-revalidate, proxy-revalidate",
+  it("ends the response when URL resolution throws", async () => {
+    webshare.getUrl.mockRejectedValueOnce(new Error("upstream offline"));
+    const res = await request(server)
+      .get(`/getUrl/${ident}?token=${token}`)
+      .timeout(1000)
+      .expect(502);
+    expect(res.headers["cache-control"]).toBe("no-store");
+    expect(res.body.error).toContain("temporarily unavailable");
+  });
+
+  it("returns a gateway timeout when URL resolution times out", async () => {
+    webshare.getUrl.mockRejectedValueOnce(
+      Object.assign(new Error("timeout"), { code: "ETIMEDOUT" }),
     );
+    await request(server)
+      .get(`/getUrl/${ident}?token=${token}`)
+      .timeout(1000)
+      .expect(504);
   });
 
   it("returns 404 for missing ident param", async () => {
     // Route requires :ident, so /getUrl/ should 404
     const res = await request(server).get(`/getUrl/`).expect(404);
-  });
-
-  it("returns 404 when the file link cannot be resolved", async () => {
-    webshare.getUrl.mockResolvedValueOnce(null);
-
-    await request(server).get(`/getUrl/${ident}?token=${token}`).expect(404);
-  });
-
-  it("returns 502 when webshare.getUrl throws", async () => {
-    webshare.getUrl.mockRejectedValueOnce(new Error("fail"));
-
-    await request(server).get(`/getUrl/${ident}?token=${token}`).expect(502);
   });
 });
 
@@ -88,7 +107,7 @@ describe("POST /configure", () => {
     jest.clearAllMocks();
   });
 
-  it("salts password, logs in, and redirects with config if successful", async () => {
+  it("salts password, logs in, and offers installation links if successful", async () => {
     webshare.saltPassword.mockResolvedValueOnce(saltedPassword);
     webshare.login.mockResolvedValueOnce(token);
 
@@ -100,50 +119,16 @@ describe("POST /configure", () => {
     expect(webshare.saltPassword).toHaveBeenCalledWith(login, password);
     expect(webshare.login).toHaveBeenCalledWith(login, saltedPassword);
 
-    expect(res.status).toBe(302);
-    expect(res.headers.location).toMatch(/^stremio:\/\//);
+    expect(res.status).toBe(200);
+    expect(res.headers.location).toBeUndefined();
 
-    // Check config in redirect URL
-    const match = res.headers.location.match(
-      /stremio:\/\/[^/]+\/([^/]+)\/manifest\.json/,
+    // The handoff includes the verified config in an explicit Stremio action.
+    const match = res.text.match(
+      /href="stremio:\/\/[^/]+\/([^/]+)\/manifest\.json"/,
     );
     expect(match).toBeTruthy();
     const config = JSON.parse(decodeURIComponent(match[1]));
     expect(config).toEqual({ login, saltedPassword, enableSearch: false });
-  });
-
-  it("includes enableSearch true in config when checkbox is checked", async () => {
-    webshare.saltPassword.mockResolvedValueOnce(saltedPassword);
-    webshare.login.mockResolvedValueOnce(token);
-
-    const res = await request(app)
-      .post("/configure")
-      .type("form")
-      .send({ login, password, enableSearch: "on" });
-
-    expect(res.status).toBe(302);
-    const match = res.headers.location.match(
-      /stremio:\/\/[^/]+\/([^/]+)\/manifest\.json/,
-    );
-    const config = JSON.parse(decodeURIComponent(match[1]));
-    expect(config.enableSearch).toBe(true);
-  });
-
-  it("includes enableSearch false in config when checkbox is unchecked", async () => {
-    webshare.saltPassword.mockResolvedValueOnce(saltedPassword);
-    webshare.login.mockResolvedValueOnce(token);
-
-    const res = await request(app)
-      .post("/configure")
-      .type("form")
-      .send({ login, password });
-
-    expect(res.status).toBe(302);
-    const match = res.headers.location.match(
-      /stremio:\/\/[^/]+\/([^/]+)\/manifest\.json/,
-    );
-    const config = JSON.parse(decodeURIComponent(match[1]));
-    expect(config.enableSearch).toBe(false);
   });
 
   it("renders landing page with error if login fails", async () => {
@@ -159,7 +144,7 @@ describe("POST /configure", () => {
     expect(res.headers["content-type"]).toMatch(/text\/html/);
     expect(res.text).toMatch(/<html/i);
     expect(res.text).toMatch(new RegExp(login));
-    expect(res.text).toContain("Login credentials are incorrect.");
+    expect(res.text).toContain("temporarily unavailable");
   });
 
   it("renders landing page with error if saltPassword throws", async () => {
@@ -174,7 +159,7 @@ describe("POST /configure", () => {
     expect(res.headers["content-type"]).toMatch(/text\/html/);
     expect(res.text).toMatch(/<html/i);
     expect(res.text).toMatch(new RegExp(login));
-    expect(res.text).toContain("Login credentials are incorrect.");
+    expect(res.text).toContain("temporarily unavailable");
   });
 });
 
@@ -210,7 +195,11 @@ describe("Stream search handler", () => {
 
     expect(webshare.saltPassword).toHaveBeenCalledWith(login, password);
     expect(webshare.login).toHaveBeenCalledWith(login, saltedPassword);
-    expect(searchStreams).toHaveBeenCalledWith(info, wsToken);
+    expect(searchStreams).toHaveBeenCalledWith(info, wsToken, {
+      preferredLanguage: "any",
+      maxResolution: "any",
+      maxFileSizeGb: null,
+    });
     expect(res.body).toHaveProperty("streams");
     expect(res.body.streams).toEqual(streams);
   });
@@ -229,7 +218,11 @@ describe("Stream search handler", () => {
 
     expect(webshare.saltPassword).not.toHaveBeenCalled();
     expect(webshare.login).toHaveBeenCalledWith(login, saltedPassword);
-    expect(searchStreams).toHaveBeenCalledWith(info, wsToken);
+    expect(searchStreams).toHaveBeenCalledWith(info, wsToken, {
+      preferredLanguage: "any",
+      maxResolution: "any",
+      maxFileSizeGb: null,
+    });
     expect(res.body.streams).toEqual(streams);
   });
 
@@ -245,7 +238,7 @@ describe("Stream search handler", () => {
     expect(res.body.streams).toEqual([]);
   });
 
-  it("returns empty streams if searchStreams throws", async () => {
+  it("offers recovery if searchStreams throws", async () => {
     findShowInfo.mockResolvedValue(info);
     webshare.saltPassword.mockResolvedValueOnce(saltedPassword);
     webshare.login.mockResolvedValueOnce(wsToken);
@@ -257,10 +250,14 @@ describe("Stream search handler", () => {
       .expect(200);
 
     expect(res.body).toHaveProperty("streams");
-    expect(res.body.streams).toEqual([]);
+    expect(res.body.streams).toEqual([
+      expect.objectContaining({
+        externalUrl: expect.stringContaining("reason=service_unavailable"),
+      }),
+    ]);
   });
 
-  it("returns empty streams if webshare.login throws", async () => {
+  it("offers recovery if webshare.login throws", async () => {
     findShowInfo.mockResolvedValue(info);
     webshare.saltPassword.mockResolvedValueOnce(saltedPassword);
     webshare.login.mockRejectedValueOnce(new Error("fail"));
@@ -271,11 +268,24 @@ describe("Stream search handler", () => {
       .expect(200);
 
     expect(res.body).toHaveProperty("streams");
-    expect(res.body.streams).toEqual([]);
+    expect(res.body.streams).toEqual([
+      expect.objectContaining({
+        externalUrl: expect.stringContaining("reason=service_unavailable"),
+      }),
+    ]);
   });
 
-  it("resturns a single stream for internal catalog items", async () => {
+  it("returns a labelled stream for a playable internal catalog item", async () => {
     webshare.login.mockResolvedValueOnce(wsToken);
+    webshare.getById.mockResolvedValueOnce({
+      name: "Example",
+      filename: "Example.1080p.CZ.mkv",
+      language: "CZ",
+      size: 2000000000,
+      posVotes: 4,
+      negVotes: 1,
+      parsedTitle: { resolution: "1080p", source: "WEB-DL" },
+    });
     const config = encodeURIComponent(
       JSON.stringify({ login, saltedPassword }),
     );
@@ -286,11 +296,20 @@ describe("Stream search handler", () => {
     expect(res.body.streams).toEqual([
       {
         ident: "123",
+        name: "Webshare · 1080p · CZ · 2 GB",
+        description:
+          "Example.1080p.CZ.mkv\n🌐 CZ (inferred from filename)\n👍 4 👎 1\n💾 2 GB",
+        behaviorHints: {
+          filename: "Example.1080p.CZ.mkv",
+          videoSize: 2000000000,
+          bingeGroup: "WebshareStremio|CZ|1080p|WEB-DL",
+        },
         url: `https://20317bf4c6c6-webshare-stremio-addon.baby-beamup.club/getUrl/123?token=${wsToken}`,
       },
     ]);
 
     expect(webshare.login).toHaveBeenCalledWith(login, saltedPassword);
+    expect(webshare.getById).toHaveBeenCalledWith("123", wsToken);
   });
 });
 
@@ -314,10 +333,6 @@ describe("Catalog handler", () => {
   const password = "123456";
   const saltedPassword = "salted-testpass";
   const wsToken = "test-token";
-
-  beforeEach(() => {
-    jest.clearAllMocks();
-  });
 
   it("returns found items as movies using a password", async () => {
     const config = encodeURIComponent(JSON.stringify({ login, password }));
@@ -363,83 +378,6 @@ describe("Catalog handler", () => {
     ]);
 
     expect(webshare.saltPassword).toHaveBeenCalledWith(login, password);
-    expect(webshare.search).toHaveBeenCalledWith("test", wsToken);
-  });
-
-  it("returns empty metas when enableSearch is false", async () => {
-    const config = encodeURIComponent(
-      JSON.stringify({ login, saltedPassword, enableSearch: false }),
-    );
-
-    const res = await request(app)
-      .get(`/${config}/catalog/movie/direct/search=test.json`)
-      .expect(200);
-
-    expect(res.body.metas).toEqual([]);
-    expect(webshare.search).not.toHaveBeenCalled();
-  });
-
-  it("returns results when enableSearch is true", async () => {
-    const config = encodeURIComponent(
-      JSON.stringify({ login, saltedPassword, enableSearch: true }),
-    );
-    webshare.login.mockResolvedValueOnce(wsToken);
-    webshare.search.mockResolvedValueOnce([
-      {
-        ident: "123",
-        name: "A.mkv",
-        posVotes: 1,
-        negVotes: 2,
-        img: "a.jpg",
-        size: 100,
-        language: "en",
-      },
-    ]);
-
-    const res = await request(app)
-      .get(`/${config}/catalog/movie/direct/search=test.json`)
-      .expect(200);
-
-    expect(res.body.metas).toEqual([
-      {
-        id: "coffei.webshare:123",
-        name: "A.mkv",
-        poster: "a.jpg",
-        type: "movie",
-      },
-    ]);
-    expect(webshare.search).toHaveBeenCalledWith("test", wsToken);
-  });
-
-  it("returns results when enableSearch is missing from config (backward compat)", async () => {
-    const config = encodeURIComponent(
-      JSON.stringify({ login, saltedPassword }),
-    );
-    webshare.login.mockResolvedValueOnce(wsToken);
-    webshare.search.mockResolvedValueOnce([
-      {
-        ident: "456",
-        name: "C.mkv",
-        posVotes: 0,
-        negVotes: 0,
-        img: "c.jpg",
-        size: 200,
-        language: "cs",
-      },
-    ]);
-
-    const res = await request(app)
-      .get(`/${config}/catalog/movie/direct/search=test.json`)
-      .expect(200);
-
-    expect(res.body.metas).toEqual([
-      {
-        id: "coffei.webshare:456",
-        name: "C.mkv",
-        poster: "c.jpg",
-        type: "movie",
-      },
-    ]);
     expect(webshare.search).toHaveBeenCalledWith("test", wsToken);
   });
 

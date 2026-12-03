@@ -9,8 +9,10 @@ jest.mock("needle");
 
 test("search returns raw results from API", async () => {
   const mockResponse = {
+    statusCode: 200,
     body: {
       children: [
+        { name: "status", value: "OK" },
         {
           name: "file",
           children: [
@@ -39,7 +41,13 @@ test("search returns raw results from API", async () => {
 
 test("password is salted properly", async () => {
   const mockResponse = {
-    body: { children: [{ name: "salt", value: "tEKKLoRT" }] },
+    statusCode: 200,
+    body: {
+      children: [
+        { name: "status", value: "OK" },
+        { name: "salt", value: "tEKKLoRT" },
+      ],
+    },
   };
   needle.mockImplementation(() => mockResponse);
   const password = "testing";
@@ -48,7 +56,15 @@ test("password is salted properly", async () => {
 });
 
 test("long password can be salted", async () => {
-  const mockResponse = { body: { children: [{ name: "salt", value: "123" }] } };
+  const mockResponse = {
+    statusCode: 200,
+    body: {
+      children: [
+        { name: "status", value: "OK" },
+        { name: "salt", value: "123" },
+      ],
+    },
+  };
   needle.mockImplementation(() => mockResponse);
   const password =
     "1234567890123456789012345678901234567890123456789012345678901234567890";

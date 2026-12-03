@@ -1,8 +1,14 @@
 const { performance } = require("node:perf_hooks");
-const { filesize } = require("filesize");
+const { formatStreamPresentation } = require("./streamPresentation");
 const ptt = require("parse-torrent-title");
 const stringSimilarity = require("string-similarity");
-const { url } = require("./env");
+const { streamUrl } = require("./streamUrl");
+const {
+  normalizePreferences,
+  withinLimits,
+  comparePreferredLanguage,
+} = require("./preferences");
+const { isPlayableFile } = require("./fileAvailability");
 const { search: wsSearch } = require("./webshare");
 
 const normalizeText = (text) =>
@@ -118,31 +124,15 @@ const mapToStream = (item, matchScores, token) => {
     ident: item.ident,
     titleYear: item.titleYear,
     itemTitleYear: item.itemTitleYear,
-    url: url + "getUrl/" + item.ident + "?token=" + token,
-    description:
-      item.name +
-      (item.language ? `\n🌐 ${item.language}` : "") +
-      `\n👍 ${item.posVotes} 👎 ${item.negVotes}` +
-      `\n💾 ${filesize(item.size)}`,
+    ...formatStreamPresentation(item, { strongMatch }),
+    language: item.language,
+    url: streamUrl(item.ident, token),
     match: matchScores.titleMatch,
     strongMatch,
     fulltextMatch,
     weakMatch,
     SeasonEpisode: item.SeasonEpisode,
     posVotes: item.posVotes,
-    // Add a check-mark if we get a strong match based on the parsed filename.
-    name: `Webshare${strongMatch ? " ✅" : ""} ${item.parsedTitle.resolution || ""}`,
-    behaviorHints: {
-      bingeGroup:
-        "WebshareStremio|" +
-        item.language +
-        "|" +
-        item.parsedTitle.resolution +
-        "|" +
-        item.parsedTitle.source,
-      videoSize: item.size,
-      filename: item.name,
-    },
     titles: item.titles,
     parsedTitle: item.cleanedItemTitle,
     protected: item.protected,
@@ -152,7 +142,6 @@ const mapToStream = (item, matchScores, token) => {
 // Filter out items with low match score, exclude TV episodes when searching for movies, exclude
 // protected files, and ensure series match the correct season/episode.
 const shouldIncludeResult = (item, showInfo) => {
-  if (item.protected) return false;
   if (!item.strongMatch && !item.weakMatch) return false;
   // Allow +/- 1 year tolerance for year comparison, as different databases (TMDB, CSFD, etc.)
   // may have different release years due to regional premiere differences
@@ -217,14 +206,18 @@ const compareStreams = (a, b) => {
 };
 
 // Main orchestration function - searches for streams matching showInfo
-const searchStreams = async (showInfo, token) => {
+const searchStreams = async (showInfo, token, inputPreferences) => {
+  const preferences = normalizePreferences(inputPreferences);
   const queries = getQueries(showInfo);
 
   // Get all results from different queries
   const searchStartMs = performance.now();
-  let results = await Promise.all(
+  const searches = await Promise.allSettled(
     queries.map((query) => wsSearch(query, token)),
   );
+  const successful = searches.filter((result) => result.status === "fulfilled");
+  if (searches.length && !successful.length) throw searches[0].reason;
+  let results = successful.map((result) => result.value);
   const searchDurationMs = Math.round(performance.now() - searchStartMs);
   console.log(`Executing all search queries: ${searchDurationMs}ms`);
 
@@ -237,13 +230,17 @@ const searchStreams = async (showInfo, token) => {
   );
 
   return results
+    .filter((item) => isPlayableFile(item) && withinLimits(item, preferences))
     .map((item) => {
       const enhanced = enhanceItem(item, showInfo);
       const matchScores = calculateMatchScores(enhanced);
       return mapToStream(enhanced, matchScores, token);
     })
     .filter((item) => shouldIncludeResult(item, showInfo))
-    .sort(compareStreams)
+    .sort(
+      (a, b) =>
+        comparePreferredLanguage(a, b, preferences) || compareStreams(a, b),
+    )
     .slice(0, 100);
 };
 
