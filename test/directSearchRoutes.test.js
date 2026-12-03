@@ -27,8 +27,24 @@ describe("direct file search and playback", () => {
     webshare.login.mockResolvedValue("token");
   });
 
+  it("skips direct search for an installation that disabled it", async () => {
+    const disabled = encodeURIComponent(
+      JSON.stringify({
+        login: "user",
+        saltedPassword: "password-digest",
+        enableSearch: false,
+      }),
+    );
+    const response = await request(app)
+      .get(`/${disabled}/catalog/movie/direct/search=example.json`)
+      .expect(200);
+    expect(response.body.metas).toEqual([]);
+    expect(webshare.login).not.toHaveBeenCalled();
+    expect(webshare.search).not.toHaveBeenCalled();
+  });
+
   it("excludes protected, removed and known unavailable catalog files", async () => {
-    webshare.directSearch.mockResolvedValue([
+    webshare.search.mockResolvedValue([
       playable,
       { ...playable, ident: "protected", protected: true },
       { ...playable, ident: "removed", removed: "1" },

@@ -1,6 +1,7 @@
 const pkg = require("../package.json");
 const { addonBuilder, getRouter } = require("stremio-addon-sdk");
 const webshare = require("./webshare");
+const { searchStreams } = require("./streams");
 const { withToken } = require("./auth");
 const { findShowInfo, findShowInfoInTmdb } = require("./meta");
 const express = require("express");
@@ -70,6 +71,12 @@ const manifest = {
       required: true,
     },
     {
+      key: "enableSearch",
+      type: "checkbox",
+      title: "Enable direct file search",
+      default: true,
+    },
+    {
       key: "preferredLanguage",
       type: "select",
       title: "Preferred audio language (inferred from filenames)",
@@ -110,7 +117,7 @@ builder.defineStreamHandler(async function (args) {
       const info = await findShowInfo(args.type, args.id);
       if (info) {
         const streams = await withToken(args.config || {}, (token) =>
-          webshare.search(info, token, normalizePreferences(args.config)),
+          searchStreams(info, token, normalizePreferences(args.config)),
         );
 
         return { streams: streams };
@@ -135,7 +142,7 @@ builder.defineStreamHandler(async function (args) {
       const info = await findShowInfoInTmdb(args.type, id);
       if (info) {
         const streams = await withToken(args.config || {}, (token) =>
-          webshare.search(info, token, normalizePreferences(args.config)),
+          searchStreams(info, token, normalizePreferences(args.config)),
         );
 
         return { streams: streams };
@@ -151,9 +158,10 @@ builder.defineStreamHandler(async function (args) {
 });
 
 builder.defineCatalogHandler(async function (args) {
+  if (args.config?.enableSearch === false) return { metas: [] };
   try {
     const streams = await withToken(args.config || {}, (token) =>
-      webshare.directSearch(args.extra.search, token),
+      webshare.search(args.extra.search, token),
     );
     return {
       metas: streams.filter(isPlayableFile).map((s) => ({
@@ -270,7 +278,7 @@ app.post("/configure", async (req, res) => {
         ),
       );
   }
-  const { login, password, install } = req.body;
+  const { login, password, install, enableSearch } = req.body;
   let salted;
   let token;
   let failure;
@@ -294,6 +302,7 @@ app.post("/configure", async (req, res) => {
     const config = {
       login,
       saltedPassword: salted,
+      enableSearch: Boolean(enableSearch),
       ...serializePreferences(preferences),
     };
 
@@ -329,6 +338,7 @@ app.get("/getUrl/:ident", async (req, res) => {
   try {
     const ident = req.params.ident;
     const url = await webshare.getUrl(ident, req.query.token);
+    if (url === null) throw new AddonError("file_missing");
     let playbackUrl;
     try {
       playbackUrl = new URL(url);

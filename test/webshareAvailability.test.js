@@ -1,3 +1,4 @@
+const { searchStreams } = require("../src/streams");
 const webshare = require("../src/webshare");
 const needle = require("needle");
 
@@ -56,8 +57,8 @@ describe("Webshare file availability", () => {
 
       const result =
         mode === "direct"
-          ? await webshare.directSearch("Example", "token")
-          : await webshare.search(
+          ? await webshare.search("Example", "token")
+          : await searchStreams(
               { originalName: "Example", type: "movie", year: "2024" },
               "token",
             );

@@ -1,3 +1,5 @@
+const { searchStreams } = require("../src/streams");
+jest.mock("../src/streams");
 const request = require("supertest");
 const webshare = require("../src/webshare");
 const { findShowInfo } = require("../src/meta");
@@ -18,7 +20,7 @@ beforeEach(() => {
 });
 
 test("SDK catalog cache headers use one hour in seconds", async () => {
-  webshare.directSearch.mockResolvedValue([]);
+  webshare.search.mockResolvedValue([]);
   const res = await request(app)
     .get(`/${config}/catalog/movie/direct/search=example.json`)
     .expect(200);
@@ -27,7 +29,7 @@ test("SDK catalog cache headers use one hour in seconds", async () => {
 });
 
 test("token-bearing stream responses remain private and uncacheable", async () => {
-  webshare.search.mockResolvedValue([
+  searchStreams.mockResolvedValue([
     { url: "https://example.com/file?token=hidden" },
   ]);
   const res = await request(app)
@@ -38,14 +40,14 @@ test("token-bearing stream responses remain private and uncacheable", async () =
 
 test("catalog requests refresh an expired token once", async () => {
   webshare.login.mockResolvedValueOnce("old").mockResolvedValueOnce("new");
-  webshare.directSearch
+  webshare.search
     .mockRejectedValueOnce(new AddonError("auth_expired"))
     .mockResolvedValueOnce([]);
   const res = await request(app)
     .get(`/${config}/catalog/movie/direct/search=example.json`)
     .expect(200);
   expect(res.body.metas).toEqual([]);
-  expect(webshare.directSearch.mock.calls).toEqual([
+  expect(webshare.search.mock.calls).toEqual([
     ["example", "old"],
     ["example", "new"],
   ]);

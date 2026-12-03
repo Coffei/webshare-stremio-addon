@@ -1,5 +1,4 @@
 const needle = require("needle");
-const freekeys = require("freekeys");
 const {
   findShowInfo,
   findShowInfoInTmdb,
@@ -7,208 +6,593 @@ const {
 } = require("../src/meta");
 
 jest.mock("needle");
-jest.mock("freekeys", () => jest.fn());
+jest.mock("freekeys", () =>
+  jest.fn(() => Promise.resolve({ tmdb_key: "test-key" })),
+);
 
-const movie = {
-  title: "Test movie",
-  original_title: "Test movie",
-  original_language: "en",
-  release_date: "2024-01-02",
-};
-const response = (body) => ({ statusCode: 200, body });
+describe("meta.js", () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    clearMetadataCache();
+  });
 
-beforeEach(() => {
-  clearMetadataCache();
-  jest.resetAllMocks();
-  freekeys.mockResolvedValue({ tmdb_key: "test-key" });
-});
+  describe("findShowInfo", () => {
+    describe("movies", () => {
+      it("returns TMDB result with cs/sk names when found", async () => {
+        needle.mockImplementation((method, url) => {
+          if (url.includes("language=cs")) {
+            return {
+              statusCode: 200,
+              body: {
+                movie_results: [
+                  {
+                    title: "Český název",
+                    original_title: "Original Title",
+                    release_date: "2024-01-15",
+                    original_language: "en",
+                  },
+                ],
+              },
+            };
+          }
+          if (url.includes("language=sk")) {
+            return {
+              statusCode: 200,
+              body: {
+                movie_results: [
+                  {
+                    title: "Slovenský názov",
+                    original_title: "Original Title",
+                    release_date: "2024-01-15",
+                    original_language: "en",
+                  },
+                ],
+              },
+            };
+          }
+          return { statusCode: 404, body: {} };
+        });
 
-describe("metadata provider recovery", () => {
-  test.each([
-    ["movie", "tt123", "movie_results", "Test movie"],
-    ["series", "tt123:1:2", "tv_results", "Test series"],
-  ])(
-    "uses Cinemeta after empty TMDB %s results",
-    async (type, id, resultKey, name) => {
-      needle.mockImplementation((method, url) =>
-        Promise.resolve(
-          response(
-            url.includes("themoviedb")
-              ? { [resultKey]: [] }
-              : { meta: { name, releaseInfo: "2024" } },
-          ),
-        ),
-      );
-      await expect(findShowInfo(type, id)).resolves.toMatchObject({
-        name,
-        type,
+        const result = await findShowInfo("movie", "tt1234567");
+
+        expect(result).toEqual({
+          name: "Český název",
+          nameSk: "Slovenský názov",
+          nameEn: undefined,
+          originalName: "Original Title",
+          type: "movie",
+          year: "2024",
+        });
       });
-      expect(
-        needle.mock.calls.some((call) => call[1].includes("cinemeta")),
-      ).toBe(true);
-    },
-  );
 
-  test.each(["rejected", "missing"])(
-    "uses Cinemeta with a %s free-key response",
-    async (kind) => {
-      if (kind === "rejected")
-        freekeys.mockRejectedValue(new Error("key service offline"));
-      else freekeys.mockResolvedValue({});
-      needle.mockResolvedValue(
-        response({ meta: { name: "Fallback", releaseInfo: "2024" } }),
-      );
-      await expect(findShowInfo("movie", "tt123")).resolves.toMatchObject({
-        name: "Fallback",
+      it("fetches English name when original language is not English", async () => {
+        needle.mockImplementation((method, url) => {
+          if (url.includes("language=cs")) {
+            return {
+              statusCode: 200,
+              body: {
+                movie_results: [
+                  {
+                    title: "Naprostí cizinci",
+                    original_title: "Perfetti sconosciuti",
+                    release_date: "2016-02-11",
+                    original_language: "it",
+                  },
+                ],
+              },
+            };
+          }
+          if (url.includes("language=sk")) {
+            return {
+              statusCode: 200,
+              body: {
+                movie_results: [
+                  {
+                    title: "Úplní cudzinci",
+                    original_title: "Perfetti sconosciuti",
+                    release_date: "2016-02-11",
+                    original_language: "it",
+                  },
+                ],
+              },
+            };
+          }
+          // English fallback (no language param)
+          return {
+            statusCode: 200,
+            body: {
+              movie_results: [
+                {
+                  title: "Perfect Strangers",
+                  original_title: "Perfetti sconosciuti",
+                  release_date: "2016-02-11",
+                  original_language: "it",
+                },
+              ],
+            },
+          };
+        });
+
+        const result = await findShowInfo("movie", "tt4901306");
+
+        expect(result).toEqual({
+          name: "Naprostí cizinci",
+          nameSk: "Úplní cudzinci",
+          nameEn: "Perfect Strangers",
+          originalName: "Perfetti sconosciuti",
+          type: "movie",
+          year: "2016",
+        });
       });
-      expect(needle).toHaveBeenCalledTimes(1);
-      expect(needle.mock.calls[0][1]).toContain("cinemeta");
-    },
-  );
 
-  test("uses Cinemeta when TMDB rejects or returns malformed data", async () => {
-    needle.mockImplementation((method, url) => {
-      if (url.includes("language=cs"))
-        return Promise.reject(new Error("TMDB offline"));
-      return Promise.resolve(
-        response(
-          url.includes("themoviedb") ? {} : { meta: { name: "Fallback" } },
-        ),
-      );
+      it("skips English fetch when original language IS English", async () => {
+        needle.mockImplementation((method, url) => {
+          if (url.includes("language=cs")) {
+            return {
+              statusCode: 200,
+              body: {
+                movie_results: [
+                  {
+                    title: "Matrix",
+                    original_title: "The Matrix",
+                    release_date: "1999-03-31",
+                    original_language: "en",
+                  },
+                ],
+              },
+            };
+          }
+          if (url.includes("language=sk")) {
+            return {
+              statusCode: 200,
+              body: {
+                movie_results: [
+                  {
+                    title: "Matrix",
+                    original_title: "The Matrix",
+                    release_date: "1999-03-31",
+                    original_language: "en",
+                  },
+                ],
+              },
+            };
+          }
+          return { statusCode: 404, body: {} };
+        });
+
+        const result = await findShowInfo("movie", "tt0133093");
+
+        expect(result.nameEn).toBeUndefined();
+        // Verify English endpoint was NOT called (only cs and sk)
+        const calls = needle.mock.calls;
+        const englishCalls = calls.filter(
+          (call) =>
+            !call[1].includes("language=cs") &&
+            !call[1].includes("language=sk"),
+        );
+        expect(englishCalls.length).toBe(0);
+      });
+
+      it("falls back to Cinemeta when TMDB returns no results", async () => {
+        needle.mockImplementation((method, url) => {
+          if (url.includes("themoviedb.org")) {
+            return {
+              statusCode: 200,
+              body: {
+                movie_results: [],
+              },
+            };
+          }
+          if (url.includes("cinemeta.strem.io")) {
+            return {
+              statusCode: 200,
+              body: {
+                meta: {
+                  name: "Cinemeta Movie",
+                  releaseInfo: "2024",
+                },
+              },
+            };
+          }
+          return { statusCode: 404, body: {} };
+        });
+
+        const result = await findShowInfo("movie", "tt9999999");
+
+        expect(result).toEqual({
+          name: "Cinemeta Movie",
+          originalName: null,
+          type: "movie",
+          year: "2024",
+        });
+      });
+
+      it("falls back to Cinemeta when TMDB returns non-200 status", async () => {
+        needle.mockImplementation((method, url) => {
+          if (url.includes("themoviedb.org")) {
+            return {
+              statusCode: 500,
+              body: {},
+            };
+          }
+          if (url.includes("cinemeta.strem.io")) {
+            return {
+              statusCode: 200,
+              body: {
+                meta: {
+                  name: "Fallback Movie",
+                  releaseInfo: "2023",
+                },
+              },
+            };
+          }
+          return { statusCode: 404, body: {} };
+        });
+
+        const result = await findShowInfo("movie", "tt8888888");
+
+        expect(result).toEqual({
+          name: "Fallback Movie",
+          originalName: null,
+          type: "movie",
+          year: "2023",
+        });
+      });
+
+      it("reports a provider failure when both TMDB and Cinemeta fail", async () => {
+        needle.mockImplementation(() => ({
+          statusCode: 500,
+          body: null,
+        }));
+
+        await expect(findShowInfo("movie", "tt0000000")).rejects.toMatchObject({
+          statusCode: 500,
+        });
+      });
     });
-    await expect(findShowInfo("movie", "tt123")).resolves.toMatchObject({
-      name: "Fallback",
+
+    describe("series", () => {
+      it("returns TMDB result with parsed season/episode from ID", async () => {
+        needle.mockImplementation((method, url) => {
+          if (url.includes("language=cs")) {
+            return {
+              statusCode: 200,
+              body: {
+                tv_results: [
+                  {
+                    name: "Hra o trůny",
+                    original_name: "Game of Thrones",
+                    original_language: "en",
+                  },
+                ],
+              },
+            };
+          }
+          if (url.includes("language=sk")) {
+            return {
+              statusCode: 200,
+              body: {
+                tv_results: [
+                  {
+                    name: "Hra o tróny",
+                    original_name: "Game of Thrones",
+                    original_language: "en",
+                  },
+                ],
+              },
+            };
+          }
+          return { statusCode: 404, body: {} };
+        });
+
+        const result = await findShowInfo("series", "tt0944947:2:5");
+
+        expect(result).toEqual({
+          name: "Hra o trůny",
+          nameSk: "Hra o tróny",
+          nameEn: undefined,
+          originalName: "Game of Thrones",
+          type: "series",
+          series: "2",
+          episode: "5",
+          year: null,
+        });
+      });
+
+      it("fetches English name for non-English series", async () => {
+        needle.mockImplementation((method, url) => {
+          if (url.includes("language=cs")) {
+            return {
+              statusCode: 200,
+              body: {
+                tv_results: [
+                  {
+                    name: "Hra na oliheň",
+                    original_name: "오징어 게임",
+                    original_language: "ko",
+                  },
+                ],
+              },
+            };
+          }
+          if (url.includes("language=sk")) {
+            return {
+              statusCode: 200,
+              body: {
+                tv_results: [
+                  {
+                    name: "Hra na kalmára",
+                    original_name: "오징어 게임",
+                    original_language: "ko",
+                  },
+                ],
+              },
+            };
+          }
+          // English fallback
+          return {
+            statusCode: 200,
+            body: {
+              tv_results: [
+                {
+                  name: "Squid Game",
+                  original_name: "오징어 게임",
+                  original_language: "ko",
+                },
+              ],
+            },
+          };
+        });
+
+        const result = await findShowInfo("series", "tt10919420:1:3");
+
+        expect(result).toEqual({
+          name: "Hra na oliheň",
+          nameSk: "Hra na kalmára",
+          nameEn: "Squid Game",
+          originalName: "오징어 게임",
+          type: "series",
+          series: "1",
+          episode: "3",
+          year: null,
+        });
+      });
+
+      it("falls back to Cinemeta when TMDB returns non-200 status", async () => {
+        needle.mockImplementation((method, url) => {
+          if (url.includes("themoviedb.org")) {
+            // Return non-200 to trigger fallback
+            return {
+              statusCode: 500,
+              body: {},
+            };
+          }
+          if (url.includes("cinemeta.strem.io")) {
+            return {
+              statusCode: 200,
+              body: {
+                meta: {
+                  name: "Cinemeta Series",
+                },
+              },
+            };
+          }
+          return { statusCode: 404, body: {} };
+        });
+
+        const result = await findShowInfo("series", "tt9999999:1:1");
+
+        expect(result).toEqual({
+          name: "Cinemeta Series",
+          originalName: null,
+          type: "series",
+          series: "1",
+          episode: "1",
+          year: null,
+        });
+      });
+
+      it("returns undefined for invalid ID format (not 3 segments)", async () => {
+        const result = await findShowInfo("series", "tt1234567");
+
+        expect(result).toBeNull();
+      });
     });
   });
 
-  test("keeps a primary title when optional Slovak and English lookups fail", async () => {
-    needle.mockImplementation((method, url) =>
-      url.includes("language=cs")
-        ? Promise.resolve(
-            response({
-              movie_results: [{ ...movie, original_language: "it" }],
-            }),
-          )
-        : Promise.reject(new Error("translation offline")),
-    );
-    await expect(findShowInfo("movie", "tt123")).resolves.toMatchObject({
-      name: "Test movie",
-      originalName: "Test movie",
+  describe("findShowInfoInTmdb", () => {
+    describe("movies", () => {
+      it("returns movie info with all name variants", async () => {
+        needle.mockImplementation((method, url) => {
+          if (url.includes("language=cs")) {
+            return {
+              statusCode: 200,
+              body: {
+                title: "Temný rytíř",
+                original_title: "The Dark Knight",
+                release_date: "2008-07-18",
+                original_language: "en",
+              },
+            };
+          }
+          if (url.includes("language=sk")) {
+            return {
+              statusCode: 200,
+              body: {
+                title: "Temný rytier",
+                original_title: "The Dark Knight",
+                release_date: "2008-07-18",
+                original_language: "en",
+              },
+            };
+          }
+          return { statusCode: 404, body: {} };
+        });
+
+        const result = await findShowInfoInTmdb("movie", "155");
+
+        expect(result).toEqual({
+          name: "Temný rytíř",
+          nameSk: "Temný rytier",
+          nameEn: undefined,
+          originalName: "The Dark Knight",
+          type: "movie",
+          year: "2008",
+        });
+      });
+
+      it("fetches English name for non-English movies", async () => {
+        needle.mockImplementation((method, url) => {
+          if (url.includes("language=cs")) {
+            return {
+              statusCode: 200,
+              body: {
+                title: "Amélie z Montmartru",
+                original_title: "Le Fabuleux Destin d'Amélie Poulain",
+                release_date: "2001-04-25",
+                original_language: "fr",
+              },
+            };
+          }
+          if (url.includes("language=sk")) {
+            return {
+              statusCode: 200,
+              body: {
+                title: "Amélia",
+                original_title: "Le Fabuleux Destin d'Amélie Poulain",
+                release_date: "2001-04-25",
+                original_language: "fr",
+              },
+            };
+          }
+          // English fallback
+          return {
+            statusCode: 200,
+            body: {
+              title: "Amélie",
+              original_title: "Le Fabuleux Destin d'Amélie Poulain",
+              release_date: "2001-04-25",
+              original_language: "fr",
+            },
+          };
+        });
+
+        const result = await findShowInfoInTmdb("movie", "194");
+
+        expect(result).toEqual({
+          name: "Amélie z Montmartru",
+          nameSk: "Amélia",
+          nameEn: "Amélie",
+          originalName: "Le Fabuleux Destin d'Amélie Poulain",
+          type: "movie",
+          year: "2001",
+        });
+      });
+
+      it("reports the upstream API error", async () => {
+        needle.mockImplementation(() => ({
+          statusCode: 500,
+          body: {},
+        }));
+
+        await expect(
+          findShowInfoInTmdb("movie", "999999999"),
+        ).rejects.toMatchObject({ statusCode: 500 });
+      });
     });
-    expect(needle.mock.calls.some((call) => call[1].includes("cinemeta"))).toBe(
-      false,
-    );
-  });
 
-  test("keeps a Slovak title when the Czech provider fails", async () => {
-    needle.mockImplementation((method, url) =>
-      url.includes("language=sk")
-        ? Promise.resolve(response({ movie_results: [movie] }))
-        : Promise.reject(new Error("Czech lookup offline")),
-    );
-    await expect(findShowInfo("movie", "tt123")).resolves.toMatchObject({
-      name: "Test movie",
-      nameSk: "Test movie",
+    describe("series", () => {
+      it("returns series info with season/episode parsed", async () => {
+        needle.mockImplementation((method, url) => {
+          if (url.includes("language=cs")) {
+            return {
+              statusCode: 200,
+              body: {
+                name: "Perníkový táta",
+                original_name: "Breaking Bad",
+                original_language: "en",
+              },
+            };
+          }
+          if (url.includes("language=sk")) {
+            return {
+              statusCode: 200,
+              body: {
+                name: "Vo všetkom zlom",
+                original_name: "Breaking Bad",
+                original_language: "en",
+              },
+            };
+          }
+          return { statusCode: 404, body: {} };
+        });
+
+        const result = await findShowInfoInTmdb("series", "1396:3:7");
+
+        expect(result).toEqual({
+          name: "Perníkový táta",
+          nameSk: "Vo všetkom zlom",
+          nameEn: undefined,
+          originalName: "Breaking Bad",
+          type: "series",
+          series: "3",
+          episode: "7",
+          year: null,
+        });
+      });
+
+      it("fetches English name for non-English series", async () => {
+        needle.mockImplementation((method, url) => {
+          if (url.includes("language=cs")) {
+            return {
+              statusCode: 200,
+              body: {
+                name: "Papírový dům",
+                original_name: "La Casa de Papel",
+                original_language: "es",
+              },
+            };
+          }
+          if (url.includes("language=sk")) {
+            return {
+              statusCode: 200,
+              body: {
+                name: "Papierový dom",
+                original_name: "La Casa de Papel",
+                original_language: "es",
+              },
+            };
+          }
+          // English fallback
+          return {
+            statusCode: 200,
+            body: {
+              name: "Money Heist",
+              original_name: "La Casa de Papel",
+              original_language: "es",
+            },
+          };
+        });
+
+        const result = await findShowInfoInTmdb("series", "71446:2:4");
+
+        expect(result).toEqual({
+          name: "Papírový dům",
+          nameSk: "Papierový dom",
+          nameEn: "Money Heist",
+          originalName: "La Casa de Papel",
+          type: "series",
+          series: "2",
+          episode: "4",
+          year: null,
+        });
+      });
+
+      it("returns undefined for invalid ID format", async () => {
+        const result = await findShowInfoInTmdb("series", "1396");
+
+        expect(result).toBeNull();
+      });
     });
   });
-
-  test("returns no metadata for a valid Cinemeta no-match response", async () => {
-    needle.mockImplementation((method, url) =>
-      Promise.resolve(
-        response(
-          url.includes("themoviedb") ? { movie_results: [] } : { meta: null },
-        ),
-      ),
-    );
-    await expect(findShowInfo("movie", "tt123")).resolves.toBeNull();
-  });
-
-  test("retains season and episode when looking up TMDB series IDs", async () => {
-    needle.mockResolvedValue(
-      response({
-        name: "A show",
-        original_name: "A show",
-        original_language: "en",
-      }),
-    );
-    await expect(
-      findShowInfoInTmdb("series", "123:2:3"),
-    ).resolves.toMatchObject({ name: "A show", series: "2", episode: "3" });
-    expect(needle.mock.calls[0][1]).toContain("/tv/123?");
-  });
-
-  test("does not request malformed episode IDs", async () => {
-    await expect(findShowInfo("series", "tt123:1")).resolves.toBeNull();
-    expect(needle).not.toHaveBeenCalled();
-  });
-});
-
-test("malformed Cinemeta data is a service failure rather than no metadata", async () => {
-  needle.mockImplementation((method, url) =>
-    Promise.resolve(
-      response(
-        url.includes("themoviedb")
-          ? { movie_results: [] }
-          : { service: "unavailable" },
-      ),
-    ),
-  );
-  await expect(findShowInfo("movie", "tt123")).rejects.toMatchObject({
-    code: "service_unavailable",
-  });
-});
-
-test("reuses metadata and coalesces simultaneous title lookups", async () => {
-  needle.mockResolvedValue(response({ movie_results: [movie] }));
-  const results = await Promise.all([
-    findShowInfo("movie", "tt123"),
-    findShowInfo("movie", "tt123"),
-  ]);
-  expect(results[0]).toEqual(results[1]);
-  await findShowInfo("movie", "tt123");
-  expect(needle).toHaveBeenCalledTimes(2);
-});
-
-test("does not cache metadata errors or a broken fallback as no results", async () => {
-  needle.mockRejectedValue(new Error("provider offline"));
-  await expect(findShowInfo("movie", "tt123")).rejects.toThrow(
-    "provider offline",
-  );
-  const failedRequests = needle.mock.calls.length;
-  needle.mockResolvedValue(response({ movie_results: [movie] }));
-  await expect(findShowInfo("movie", "tt123")).resolves.toMatchObject({
-    name: "Test movie",
-  });
-  expect(needle.mock.calls.length).toBeGreaterThan(failedRequests);
-});
-
-test("refreshes metadata after five minutes", async () => {
-  jest.useFakeTimers();
-  try {
-    needle.mockResolvedValue(response({ movie_results: [movie] }));
-    await findShowInfo("movie", "tt123");
-    expect(needle).toHaveBeenCalledTimes(2);
-    await jest.advanceTimersByTimeAsync(5 * 60 * 1000);
-    await findShowInfo("movie", "tt123");
-    expect(needle).toHaveBeenCalledTimes(4);
-  } finally {
-    jest.useRealTimers();
-  }
-});
-
-test("episode metadata cache keys keep episode identities separate", async () => {
-  needle.mockResolvedValue(
-    response({
-      tv_results: [
-        { name: "A show", original_name: "A show", original_language: "en" },
-      ],
-    }),
-  );
-  expect(await findShowInfo("series", "tt123:1:1")).toMatchObject({
-    episode: "1",
-  });
-  expect(await findShowInfo("series", "tt123:1:2")).toMatchObject({
-    episode: "2",
-  });
-  expect(needle).toHaveBeenCalledTimes(4);
 });

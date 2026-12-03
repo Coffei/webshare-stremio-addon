@@ -1,3 +1,5 @@
+const { searchStreams } = require("../src/streams");
+jest.mock("../src/streams");
 const { clearTokenCache } = require("../src/auth");
 beforeEach(() => clearTokenCache());
 const request = require("supertest");
@@ -54,6 +56,7 @@ test("saves normalized validated preferences in the installation config", async 
   expect(config).toEqual({
     login: "user",
     saltedPassword: "salted",
+    enableSearch: false,
     preferredLanguage: "CZ",
     maxResolution: "1080p",
     maxFileSizeGb: 1.25,
@@ -126,7 +129,7 @@ test.each(["tt123", "tmdb:123"])(
     findShowInfo.mockResolvedValue(info);
     findShowInfoInTmdb.mockResolvedValue(info);
     webshare.login.mockResolvedValueOnce("token");
-    webshare.search.mockResolvedValueOnce([]);
+    searchStreams.mockResolvedValueOnce([]);
     const config = encodeURIComponent(
       JSON.stringify({
         login: "user",
@@ -139,7 +142,7 @@ test.each(["tt123", "tmdb:123"])(
     await request(app)
       .get(`/${config}/stream/movie/${encodeURIComponent(id)}.json`)
       .expect(200);
-    expect(webshare.search).toHaveBeenCalledWith(info, "token", {
+    expect(searchStreams).toHaveBeenCalledWith(info, "token", {
       preferredLanguage: "SK",
       maxResolution: "720p",
       maxFileSizeGb: 2,
@@ -156,7 +159,7 @@ test("normalizes malformed preferences in an old or externally edited installati
   };
   findShowInfo.mockResolvedValue(info);
   webshare.login.mockResolvedValueOnce("token");
-  webshare.search.mockResolvedValueOnce([]);
+  searchStreams.mockResolvedValueOnce([]);
   const config = encodeURIComponent(
     JSON.stringify({
       login: "user",
@@ -167,7 +170,7 @@ test("normalizes malformed preferences in an old or externally edited installati
     }),
   );
   await request(app).get(`/${config}/stream/movie/tt123.json`).expect(200);
-  expect(webshare.search).toHaveBeenCalledWith(info, "token", {
+  expect(searchStreams).toHaveBeenCalledWith(info, "token", {
     preferredLanguage: "any",
     maxResolution: "any",
     maxFileSizeGb: null,

@@ -78,7 +78,8 @@ function landingTemplate(
           element.key,
         )
           ? Boolean(configValues[element.key])
-          : !submitted && element.default === "checked";
+          : !submitted &&
+            (element.default === true || element.default === "checked");
         return `<div class="form-element checkbox"><input type="checkbox" id="${key}" name="${key}"${checked ? " checked" : ""}${required}><label for="${key}">${title}</label></div>`;
       } else {
         return "";

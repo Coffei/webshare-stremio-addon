@@ -1,3 +1,5 @@
+const { searchStreams } = require("../src/streams");
+jest.mock("../src/streams");
 const { clearTokenCache } = require("../src/auth");
 beforeEach(() => clearTokenCache());
 const request = require("supertest");
@@ -31,7 +33,7 @@ test.each([
 ])(
   "offers an external recovery action for %s without a playable URL",
   async (code, text) => {
-    webshare.search.mockRejectedValue(new AddonError(code));
+    searchStreams.mockRejectedValue(new AddonError(code));
     const res = await request(app).get(streamPath).expect(200);
     expect(res.body.streams).toHaveLength(1);
     expect(res.body.streams[0].name).toContain(text);
@@ -44,7 +46,7 @@ test.each([
 );
 
 test("catalog failure cards provide help metadata and streams without logging in again", async () => {
-  webshare.directSearch.mockRejectedValue(new AddonError("auth_expired"));
+  webshare.search.mockRejectedValue(new AddonError("auth_expired"));
   const catalog = await request(app)
     .get(`/${config}/catalog/movie/direct/search=example.json`)
     .expect(200);
@@ -65,8 +67,8 @@ test("catalog failure cards provide help metadata and streams without logging in
 });
 
 test("a genuine empty search stays empty", async () => {
+  searchStreams.mockResolvedValue([]);
   webshare.search.mockResolvedValue([]);
-  webshare.directSearch.mockResolvedValue([]);
   expect((await request(app).get(streamPath)).body.streams).toEqual([]);
   expect(
     (
@@ -109,7 +111,7 @@ test.each([
 
 test("never puts upstream messages, credentials or arbitrary error codes into responses or logs", async () => {
   const secret = "SECRET token=hidden";
-  webshare.search.mockRejectedValue(
+  searchStreams.mockRejectedValue(
     Object.assign(new Error(secret), { code: secret }),
   );
   const stream = await request(app).get(streamPath);
