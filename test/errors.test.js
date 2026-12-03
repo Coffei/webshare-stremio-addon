@@ -103,7 +103,7 @@ test("rejects malformed XML and search responses missing a status", async () => 
   await expect(webshare.login("user", "digest")).rejects.toMatchObject({
     code: "service_unavailable",
   });
-  await expect(webshare.directSearch("title", "token")).rejects.toMatchObject({
+  await expect(webshare.search("title", "token")).rejects.toMatchObject({
     code: "service_unavailable",
   });
 });

@@ -17,6 +17,9 @@ This addon is submitted to the community addon catalog. To install, just go Addo
 
 Alternative is to follow the link https://20317bf4c6c6-webshare-stremio-addon.baby-beamup.club/ and install from there.
 
+Backup server, in case the official one above does not work, is located at
+https://webshare-stremio-addon-fly.fly.dev. Only use it in case the main does not work.
+
 You need to have valid Webshare.cz credentials and a premium account.
 
 During setup you can optionally choose a preferred audio language, preferred maximum
@@ -65,6 +68,6 @@ Premium status does not determine whether a session is authenticated.
 
 Playback URLs are cached on the server for 10 minutes, separately for each file
 and token, with at most 500 entries. Concurrent lookups share one Webshare request;
-failed lookups and invalid URLs are not cached. Session validation runs before
+failed lookups and missing or empty links are not cached. Session validation runs before
 returning a cached link. Redirect responses remain private and uncacheable by
 browsers or shared HTTP caches.

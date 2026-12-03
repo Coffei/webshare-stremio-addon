@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.8.1
+
+- Replace `nodeman` with `node --watch` and fix some bugs (thanks to [jholaj](https://github.com/jholaj))
+
+## 0.8.0
+
+- Add `enableSearch` config flag to toggle direct file search
+
+## 0.7.7
+
+- Relax year filter criteria and allow small tolerance since release year can differ in various sources (#32)
+
+## 0.7.6
+
+- Code refactoring
+- Fix issues with long passwords (#31)
+
 ## 0.7.5
 
 - Do not ignore streams incorrectly detected as series.

@@ -1,4 +1,4 @@
-const webshare = require("../src/webshare");
+const { searchStreams } = require("../src/streams");
 const needle = require("needle");
 jest.mock("needle");
 
@@ -36,13 +36,13 @@ test("saved language preference changes the first relevant stream while retainin
     file("czech", "Miracle.Man.2024.1080p.CZ.mkv"),
     file("unknown", "Miracle.Man.2024.1080p.mkv", "1000000000", "0"),
   ]);
-  const original = await webshare.search(info, "token");
-  const explicitDefaults = await webshare.search(info, "token", {});
+  const original = await searchStreams(info, "token");
+  const explicitDefaults = await searchStreams(info, "token", {});
   expect(explicitDefaults.map((stream) => stream.ident)).toEqual(
     original.map((stream) => stream.ident),
   );
   expect(original[0].ident).toBe("english");
-  const preferred = await webshare.search(info, "token", {
+  const preferred = await searchStreams(info, "token", {
     preferredLanguage: "CZ",
   });
   expect(preferred.map((stream) => stream.ident)).toEqual([
@@ -121,15 +121,15 @@ test("resolution and size preferences rank similar streams and retain fallbacks 
     file("too-high", "Miracle.Man.2024.2160p.CZ.mkv", "1000000000", "90"),
     file("unknown-resolution", "Miracle Man (2024) CZ.mkv"),
   ]);
-  const original = await webshare.search(info, "token");
+  const original = await searchStreams(info, "token");
   expect(original[0].ident).toBe("too-large");
   expect(
-    await webshare.search(info, "token", {
+    await searchStreams(info, "token", {
       maxResolution: "any",
       maxFileSizeGb: "",
     }),
   ).toEqual(original);
-  const streams = await webshare.search(info, "token", {
+  const streams = await searchStreams(info, "token", {
     maxResolution: "1080p",
     maxFileSizeGb: 1.25,
   });
@@ -155,7 +155,7 @@ test.each([
   async (preferences, name, size) => {
     respond([file("fallback", name, size)]);
     expect(
-      (await webshare.search(info, "token", preferences)).map(
+      (await searchStreams(info, "token", preferences)).map(
         (stream) => stream.ident,
       ),
     ).toEqual(["fallback"]);
@@ -170,7 +170,7 @@ test("quality preferences do not promote a weak title over a strong match", asyn
       "An.Extremely.Long.Different.Title.Miracle.Man.2024.720p.CZ.mkv",
     ),
   ]);
-  const streams = await webshare.search(info, "token", {
+  const streams = await searchStreams(info, "token", {
     maxResolution: "720p",
     maxFileSizeGb: 1,
   });
@@ -185,7 +185,7 @@ test("quality preferences precede language preference among equally relevant mat
     file("english", "Miracle.Man.2024.720p.EN.mkv", "1000000000", "90"),
     file("czech", "Miracle.Man.2024.720p.CZ.mkv"),
   ]);
-  const streams = await webshare.search(info, "token", {
+  const streams = await searchStreams(info, "token", {
     preferredLanguage: "CZ",
     maxResolution: "720p",
     maxFileSizeGb: 1,
@@ -208,7 +208,7 @@ test("quality preferences retain playable fallbacks and exclude unavailable file
   ]);
   expect(
     (
-      await webshare.search(info, "token", {
+      await searchStreams(info, "token", {
         maxResolution: "720p",
         maxFileSizeGb: 1,
       })
@@ -216,22 +216,23 @@ test("quality preferences retain playable fallbacks and exclude unavailable file
   ).toEqual(["fallback"]);
 });
 
-test("preferences preserve exact movie-year and episode filtering", async () => {
+test("preferences preserve upstream movie-year tolerance and exact episode filtering", async () => {
   respond([
     file("correct", "Miracle.Man.2024.1080p.CZ.mkv"),
-    file("wrong-year", "Miracle.Man.2023.1080p.CZ.mkv"),
+    file("wrong-year", "Miracle.Man.2022.1080p.CZ.mkv"),
+    file("regional-year", "Miracle.Man.2023.1080p.CZ.mkv"),
   ]);
   expect(
-    (await webshare.search(info, "token", { preferredLanguage: "CZ" })).map(
+    (await searchStreams(info, "token", { preferredLanguage: "CZ" })).map(
       (stream) => stream.ident,
     ),
-  ).toEqual(["correct"]);
+  ).toEqual(["correct", "regional-year"]);
   respond([
     file("correct", "Miracle.Man.S01E02.1080p.CZ.mkv"),
     file("wrong-episode", "Miracle.Man.S01E03.1080p.CZ.mkv"),
     file("wrong-season", "Miracle.Man.S02E02.1080p.CZ.mkv"),
   ]);
-  const streams = await webshare.search(
+  const streams = await searchStreams(
     { ...info, type: "series", series: "1", episode: "2" },
     "token",
     { preferredLanguage: "CZ", maxResolution: "720p", maxFileSizeGb: 0.1 },

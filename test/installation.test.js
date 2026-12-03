@@ -68,6 +68,7 @@ describe("installation handoff", () => {
         password: "raw-password-do-not-serialize",
         install: "web",
         lang: "cs",
+        enableSearch: "on",
       })
       .expect(200);
     expect(response.text).toContain('<html lang="cs">');
@@ -77,7 +78,11 @@ describe("installation handoff", () => {
     const config = JSON.parse(
       decodeURIComponent(new URL(httpUrl).pathname.split("/")[1]),
     );
-    expect(config).toEqual({ login, saltedPassword: "salted-verifier" });
+    expect(config).toEqual({
+      login,
+      saltedPassword: "salted-verifier",
+      enableSearch: true,
+    });
     const desktopUrl = decodeHtml(
       response.text.match(/id="open-desktop"[^>]*href="([^"]+)"/)[1],
     );

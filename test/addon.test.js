@@ -1,3 +1,5 @@
+const { searchStreams } = require("../src/streams");
+jest.mock("../src/streams");
 const { clearTokenCache } = require("../src/auth");
 beforeEach(() => clearTokenCache());
 const pkg = require("../package.json");
@@ -60,6 +62,15 @@ describe("GET /getUrl/:ident", () => {
     expect(res.body.code).toBe("service_unavailable");
   });
 
+  it("returns 404 when Webshare reports a missing file", async () => {
+    webshare.getUrl.mockRejectedValueOnce(new AddonError("file_missing"));
+    const res = await request(server)
+      .get(`/getUrl/${ident}?token=${token}`)
+      .expect(404);
+    expect(res.body.code).toBe("file_missing");
+    expect(res.headers.location).toBeUndefined();
+  });
+
   it("ends the response when URL resolution throws", async () => {
     webshare.getUrl.mockRejectedValueOnce(new Error("upstream offline"));
     const res = await request(server)
@@ -117,7 +128,7 @@ describe("POST /configure", () => {
     );
     expect(match).toBeTruthy();
     const config = JSON.parse(decodeURIComponent(match[1]));
-    expect(config).toEqual({ login, saltedPassword });
+    expect(config).toEqual({ login, saltedPassword, enableSearch: false });
   });
 
   it("renders landing page with error if login fails", async () => {
@@ -174,7 +185,7 @@ describe("Stream search handler", () => {
     findShowInfo.mockResolvedValue(info);
     webshare.saltPassword.mockResolvedValueOnce(saltedPassword);
     webshare.login.mockResolvedValueOnce(wsToken);
-    webshare.search.mockResolvedValueOnce(streams);
+    searchStreams.mockResolvedValueOnce(streams);
 
     // Use /stream endpoint as defined by stremio-addon-sdk
     const config = encodeURIComponent(JSON.stringify({ login, password }));
@@ -184,7 +195,7 @@ describe("Stream search handler", () => {
 
     expect(webshare.saltPassword).toHaveBeenCalledWith(login, password);
     expect(webshare.login).toHaveBeenCalledWith(login, saltedPassword);
-    expect(webshare.search).toHaveBeenCalledWith(info, wsToken, {
+    expect(searchStreams).toHaveBeenCalledWith(info, wsToken, {
       login,
       password,
     });
@@ -195,7 +206,7 @@ describe("Stream search handler", () => {
   it("returns streams when saltedPassword is provided in config", async () => {
     findShowInfo.mockResolvedValue(info);
     webshare.login.mockResolvedValueOnce(wsToken);
-    webshare.search.mockResolvedValueOnce(streams);
+    searchStreams.mockResolvedValueOnce(streams);
 
     const config = encodeURIComponent(
       JSON.stringify({ login, saltedPassword }),
@@ -206,7 +217,7 @@ describe("Stream search handler", () => {
 
     expect(webshare.saltPassword).not.toHaveBeenCalled();
     expect(webshare.login).toHaveBeenCalledWith(login, saltedPassword);
-    expect(webshare.search).toHaveBeenCalledWith(info, wsToken, {
+    expect(searchStreams).toHaveBeenCalledWith(info, wsToken, {
       login,
       saltedPassword,
     });
@@ -225,11 +236,11 @@ describe("Stream search handler", () => {
     expect(res.body.streams).toEqual([]);
   });
 
-  it("offers recovery if webshare.search throws", async () => {
+  it("offers recovery if searchStreams throws", async () => {
     findShowInfo.mockResolvedValue(info);
     webshare.saltPassword.mockResolvedValueOnce(saltedPassword);
     webshare.login.mockResolvedValueOnce(wsToken);
-    webshare.search.mockRejectedValueOnce(new Error("fail"));
+    searchStreams.mockRejectedValueOnce(new Error("fail"));
 
     const config = encodeURIComponent(JSON.stringify({ login, password }));
     const res = await request(app)
@@ -283,9 +294,8 @@ describe("Stream search handler", () => {
     expect(res.body.streams).toEqual([
       {
         ident: "123",
-        name: "Webshare · 1080p · CZ · 2 GB",
-        description:
-          "Example.1080p.CZ.mkv\n🌐 CZ (inferred from filename)\n👍 4 👎 1\n💾 2 GB",
+        name: "Webshare · 1080p",
+        description: "Example.1080p.CZ.mkv\n🌐 CZ\n👍 4 👎 1\n💾 2 GB",
         behaviorHints: {
           filename: "Example.1080p.CZ.mkv",
           videoSize: 2000000000,
@@ -325,7 +335,7 @@ describe("Catalog handler", () => {
     const config = encodeURIComponent(JSON.stringify({ login, password }));
     webshare.saltPassword.mockResolvedValueOnce(saltedPassword);
     webshare.login.mockResolvedValueOnce(wsToken);
-    webshare.directSearch.mockResolvedValueOnce([
+    webshare.search.mockResolvedValueOnce([
       {
         ident: "123",
         name: "A.mkv",
@@ -365,7 +375,7 @@ describe("Catalog handler", () => {
     ]);
 
     expect(webshare.saltPassword).toHaveBeenCalledWith(login, password);
-    expect(webshare.directSearch).toHaveBeenCalledWith("test", wsToken);
+    expect(webshare.search).toHaveBeenCalledWith("test", wsToken);
   });
 
   it("returns found items as movies using a salted password", async () => {
@@ -373,7 +383,7 @@ describe("Catalog handler", () => {
       JSON.stringify({ login, saltedPassword }),
     );
     webshare.login.mockResolvedValueOnce(wsToken);
-    webshare.directSearch.mockResolvedValueOnce([
+    webshare.search.mockResolvedValueOnce([
       {
         ident: "123",
         name: "A.mkv",
@@ -412,7 +422,7 @@ describe("Catalog handler", () => {
       },
     ]);
 
-    expect(webshare.directSearch).toHaveBeenCalledWith("test", wsToken);
+    expect(webshare.search).toHaveBeenCalledWith("test", wsToken);
   });
 });
 

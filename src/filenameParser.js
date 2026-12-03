@@ -1,3 +1,5 @@
+const uNAN = "[^\\p{L}\\p{N}]"; // Unicode non-alphanumeric
+
 function extractLanguage(filename) {
   // Mapping of language codes to standardized format
   const languageMap = {
@@ -26,7 +28,7 @@ function extractLanguage(filename) {
     SLOVENCINA: "SK",
   };
 
-  // Split language codes into short (2-3 chars) and long codes for more precise matching
+  // Sort language codes from most to least specific (longest to shortest)
   const langCodes = Object.keys(languageMap).sort(
     (a, b) => b.length - a.length,
   );
@@ -34,22 +36,15 @@ function extractLanguage(filename) {
   // First check for subtitle patterns - these take priority
   const subtitleKeywords = ["tit", "titulky", "subs", "sub"];
   const audioKeywords = ["audio", "dabing", "dab", "dubbing", "dub"];
-  const uNAN = "[^\\p{L}\\p{N}]"; // Unicode non-alphanumeric
 
   // Unified patterns array for all language-detecting regexes, each using capturing groups
   // Use non-alphanumeric boundaries to avoid false positives and ensure correct matches
   const patterns = {
-    // Subtitle keywords with language (e.g., titulky CZ, CZ titulky) fully isolated by non-alphanumeric characters
+    // Subtitle keywords with language (e.g., titulky CZ, CZ titulky or CZsub)
     subtitleRegex: new RegExp(
-      `(?:^|${uNAN})(?:${subtitleKeywords.join("|")})${uNAN}+(${langCodes.join("|")})(?:${uNAN}|$)` + //subtitle keyword + one or more non-alphanumeric characters + language code
-        `|(?:^|${uNAN})(${langCodes.join("|")})${uNAN}+(?:${subtitleKeywords.join("|")})(?:${uNAN}|$)`, //language code + one or more non-alphanumeric characters + subtitle keyword
+      `(?:^|${uNAN})(?:${subtitleKeywords.join("|")})${uNAN}*(${langCodes.join("|")})(?:${uNAN}|$)` + //subtitle keyword + zero or more non-alphanumeric characters + language code
+        `|(?:^|${uNAN})(${langCodes.join("|")})${uNAN}*(?:${subtitleKeywords.join("|")})(?:${uNAN}|$)`, //language code + zero or more non-alphanumeric characters + subtitle keyword
       "giu",
-    ),
-    // Concatenated format (e.g., CSsub, CZtit) - directly add titulky for matches
-    concatenatedSubtitleRegex: new RegExp(
-      `(${langCodes.join("|")})(?:${subtitleKeywords.join("|")})` + //language code + subtitle keyword
-        `|(?:${subtitleKeywords.join("|")})(${langCodes.join("|")})`, //subtitle keyword + language code
-      "gi",
     ),
     //generalReges, language codes...
     generalRegex: new RegExp(
@@ -59,8 +54,6 @@ function extractLanguage(filename) {
     ),
   };
 
-  //
-  // Store all found languages
   const foundLanguages = new Set();
   const subtitleLangs = new Set();
 
@@ -71,24 +64,12 @@ function extractLanguage(filename) {
       for (let i = 1; i < match.length; i++) {
         const lang = match[i] ? match[i].toUpperCase() : null;
         if (lang && languageMap[lang]) {
-          // If this is the subtitle/audio pattern (index 0), check for subtitle keyword
-          if (
-            patternName === "subtitleRegex" ||
-            patternName === "concatenatedSubtitleRegex"
-          ) {
-            const matchStr = match[0].toLowerCase();
-            const hasSubtitleKeyword = subtitleKeywords.some((kw) =>
-              matchStr.includes(kw),
-            );
-            if (hasSubtitleKeyword) {
-              foundLanguages.add(`${languageMap[lang]} titulky`);
-              subtitleLangs.add(languageMap[lang]);
-              continue;
-            }
-          }
-
-          // Only add plain language code if not already marked as 'titulky'
-          if (!subtitleLangs.has(languageMap[lang])) {
+          if (patternName === "subtitleRegex") {
+            // Add subtitle language
+            foundLanguages.add(`${languageMap[lang]} titulky`);
+            subtitleLangs.add(languageMap[lang]);
+          } else if (!subtitleLangs.has(languageMap[lang])) {
+            // Only add plain language code if not already marked as subtitles
             foundLanguages.add(languageMap[lang]);
           }
         }
@@ -103,8 +84,6 @@ function extractLanguage(filename) {
 }
 
 function extractSeasonEpisode(filename) {
-  const uNAN = "[^\\p{L}\\p{N}]"; // Unicode non-alphanumeric
-
   // Handle 01x01 (001) with any non-alphanumeric characters as separators
   const standardRegex = new RegExp(
     `(?:^|${uNAN})(?:(?:s|season\\s*)(\\d{1,2})${uNAN}*(?:e|ep|episode\\s*)(\\d{1,3})` + //e.g. S01E01

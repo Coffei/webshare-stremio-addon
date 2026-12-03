@@ -110,6 +110,23 @@ test("a failed session service returns a service error without requesting a file
   expect(needle.mock.calls[0][1]).toBe("https://webshare.cz/api/user_data/");
 });
 
+test("the actual file_link missing-file response produces a 404 without a null return", async () => {
+  needle.mockImplementation(async (method, endpoint) =>
+    endpoint.endsWith("/user_data/")
+      ? xml({ status: "OK", id: "123" })
+      : xml({
+          status: "FATAL",
+          code: "FILE_LINK_FATAL_1",
+          message: "File not found.",
+        }),
+  );
+  const response = await request(app)
+    .get("/getUrl/missing?token=valid")
+    .expect(404);
+  expect(response.body.code).toBe("file_missing");
+  expect(response.headers.location).toBeUndefined();
+});
+
 test("valid playback tokens share validation and cached file links while redirects remain private", async () => {
   needle.mockImplementation(async (method, endpoint) =>
     endpoint.endsWith("/user_data/")

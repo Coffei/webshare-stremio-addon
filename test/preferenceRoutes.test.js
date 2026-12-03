@@ -1,3 +1,5 @@
+const { searchStreams } = require("../src/streams");
+jest.mock("../src/streams");
 const { clearTokenCache } = require("../src/auth");
 beforeEach(() => clearTokenCache());
 const request = require("supertest");
@@ -41,6 +43,9 @@ test("the manifest exposes supported string options and the setup has localized 
   expect(page.text).toContain("Vyšší rozlišení zůstanou jako náhradní možnost");
   expect(page.text).toContain("Větší soubory zůstanou jako náhradní možnost");
   const english = await request(app).get("/configure?lang=en").expect(200);
+  expect(english.text).toContain(
+    "Languages are inferred from filenames, not verified audio tracks.",
+  );
   expect(english.text).toContain("Preferred maximum resolution");
   expect(english.text).toContain(
     "Higher resolutions remain available as fallbacks",
@@ -69,6 +74,7 @@ test("saves normalized validated preferences in the installation config", async 
   expect(config).toEqual({
     login: "user",
     saltedPassword: "salted",
+    enableSearch: false,
     preferredLanguage: "CZ",
     maxResolution: "1080p",
     maxFileSizeGb: 1.25,
@@ -141,7 +147,7 @@ test.each(["tt123", "tmdb:123"])(
     findShowInfo.mockResolvedValue(info);
     findShowInfoInTmdb.mockResolvedValue(info);
     webshare.login.mockResolvedValueOnce("token");
-    webshare.search.mockResolvedValueOnce([]);
+    searchStreams.mockResolvedValueOnce([]);
     const config = encodeURIComponent(
       JSON.stringify({
         login: "user",
@@ -154,7 +160,7 @@ test.each(["tt123", "tmdb:123"])(
     await request(app)
       .get(`/${config}/stream/movie/${encodeURIComponent(id)}.json`)
       .expect(200);
-    expect(webshare.search).toHaveBeenCalledWith(info, "token", {
+    expect(searchStreams).toHaveBeenCalledWith(info, "token", {
       login: "user",
       saltedPassword: "salted",
       preferredLanguage: "SK",
@@ -173,7 +179,7 @@ test("passes edited installation preferences to search for central normalization
   };
   findShowInfo.mockResolvedValue(info);
   webshare.login.mockResolvedValueOnce("token");
-  webshare.search.mockResolvedValueOnce([]);
+  searchStreams.mockResolvedValueOnce([]);
   const config = encodeURIComponent(
     JSON.stringify({
       login: "user",
@@ -184,7 +190,7 @@ test("passes edited installation preferences to search for central normalization
     }),
   );
   await request(app).get(`/${config}/stream/movie/tt123.json`).expect(200);
-  expect(webshare.search).toHaveBeenCalledWith(info, "token", {
+  expect(searchStreams).toHaveBeenCalledWith(info, "token", {
     login: "user",
     saltedPassword: "salted",
     preferredLanguage: ["CZ"],

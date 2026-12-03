@@ -27,8 +27,24 @@ describe("direct file search and playback", () => {
     webshare.login.mockResolvedValue("token");
   });
 
+  it("skips direct search for an installation that disabled it", async () => {
+    const disabled = encodeURIComponent(
+      JSON.stringify({
+        login: "user",
+        saltedPassword: "password-digest",
+        enableSearch: false,
+      }),
+    );
+    const response = await request(app)
+      .get(`/${disabled}/catalog/movie/direct/search=example.json`)
+      .expect(200);
+    expect(response.body.metas).toEqual([]);
+    expect(webshare.login).not.toHaveBeenCalled();
+    expect(webshare.search).not.toHaveBeenCalled();
+  });
+
   it("excludes protected, removed and known unavailable catalog files", async () => {
-    webshare.directSearch.mockResolvedValue([
+    webshare.search.mockResolvedValue([
       playable,
       { ...playable, ident: "protected", protected: true },
       { ...playable, ident: "removed", removed: "1" },
@@ -91,9 +107,11 @@ describe("direct file search and playback", () => {
 
     const [stream] = response.body.streams;
     expect(webshare.getById).toHaveBeenCalledWith(ident, token);
-    expect(stream.name).toBe("Webshare · 1080p · CZ · 2 GB");
+    expect(stream.name).toBe("Webshare · 1080p");
     expect(stream.description).toContain(playable.filename);
-    expect(stream.description).toContain("inferred from filename");
+    expect(stream.description).not.toContain("inferred from filename");
+    expect(stream.description).toContain("🌐 CZ");
+    expect(stream.description).toContain("💾 2 GB");
     expect(stream.description).not.toMatch(/title match|✅/);
     expect(stream.behaviorHints).toEqual({
       bingeGroup: "WebshareStremio|CZ|1080p|WEB-DL",
