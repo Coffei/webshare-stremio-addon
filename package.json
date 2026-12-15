@@ -12,7 +12,7 @@
   "dependencies": {
     "cryptmd5": "^0.1.2",
     "express": "^5.1.0",
-    "filesize": "^10.1.0",
+    "filesize": "^11.0.36",
     "form-urlencoded": "^6.1.4",
     "freekeys": "^0.0.4",
     "needle": "^3.3.1",
