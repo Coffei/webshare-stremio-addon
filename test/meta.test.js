@@ -1,5 +1,9 @@
 const needle = require("needle");
-const { findShowInfo, findShowInfoInTmdb } = require("../src/meta");
+const {
+  findShowInfo,
+  findShowInfoInTmdb,
+  clearMetadataCache,
+} = require("../src/meta");
 
 jest.mock("needle");
 jest.mock("freekeys", () =>
@@ -9,6 +13,7 @@ jest.mock("freekeys", () =>
 describe("meta.js", () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    clearMetadataCache();
   });
 
   describe("findShowInfo", () => {
@@ -180,6 +185,7 @@ describe("meta.js", () => {
           }
           if (url.includes("cinemeta.strem.io")) {
             return {
+              statusCode: 200,
               body: {
                 meta: {
                   name: "Cinemeta Movie",
@@ -211,6 +217,7 @@ describe("meta.js", () => {
           }
           if (url.includes("cinemeta.strem.io")) {
             return {
+              statusCode: 200,
               body: {
                 meta: {
                   name: "Fallback Movie",
@@ -232,15 +239,15 @@ describe("meta.js", () => {
         });
       });
 
-      it("returns falsy value when both TMDB and Cinemeta fail", async () => {
+      it("reports a provider failure when both TMDB and Cinemeta fail", async () => {
         needle.mockImplementation(() => ({
           statusCode: 500,
           body: null,
         }));
 
-        const result = await findShowInfo("movie", "tt0000000");
-
-        expect(result).toBeFalsy();
+        await expect(findShowInfo("movie", "tt0000000")).rejects.toMatchObject({
+          statusCode: 500,
+        });
       });
     });
 
@@ -355,7 +362,6 @@ describe("meta.js", () => {
         needle.mockImplementation((method, url) => {
           if (url.includes("themoviedb.org")) {
             // Return non-200 to trigger fallback
-            // Note: Empty results would trigger a bug in findSeriesTmdbByImdb (line 144)
             return {
               statusCode: 500,
               body: {},
@@ -363,6 +369,7 @@ describe("meta.js", () => {
           }
           if (url.includes("cinemeta.strem.io")) {
             return {
+              statusCode: 200,
               body: {
                 meta: {
                   name: "Cinemeta Series",
@@ -388,7 +395,7 @@ describe("meta.js", () => {
       it("returns undefined for invalid ID format (not 3 segments)", async () => {
         const result = await findShowInfo("series", "tt1234567");
 
-        expect(result).toBeUndefined();
+        expect(result).toBeNull();
       });
     });
   });
@@ -482,15 +489,15 @@ describe("meta.js", () => {
         });
       });
 
-      it("returns undefined on API error", async () => {
+      it("reports the upstream API error", async () => {
         needle.mockImplementation(() => ({
           statusCode: 500,
           body: {},
         }));
 
-        const result = await findShowInfoInTmdb("movie", "999999999");
-
-        expect(result).toBeUndefined();
+        await expect(
+          findShowInfoInTmdb("movie", "999999999"),
+        ).rejects.toMatchObject({ statusCode: 500 });
       });
     });
 
@@ -584,7 +591,7 @@ describe("meta.js", () => {
       it("returns undefined for invalid ID format", async () => {
         const result = await findShowInfoInTmdb("series", "1396");
 
-        expect(result).toBeUndefined();
+        expect(result).toBeNull();
       });
     });
   });
