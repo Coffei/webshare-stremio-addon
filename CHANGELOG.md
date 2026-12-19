@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.9.0
+
+Setup and playback UX overhaul (thanks to [voronond](https://github.com/voronond)).
+
+- Accessible setup page, also available in Czech
+- Installation page with a manual link fallback
+- Language, quality and file size preferences
+- More readable stream descriptions
+- Clear error messages with recovery actions
+- Hide files that are no longer available
+- Faster responses thanks to cached sessions and metadata
+
 ## 0.8.1
 
 - Replace `nodeman` with `node --watch` and fix some bugs (thanks to [jholaj](https://github.com/jholaj))
