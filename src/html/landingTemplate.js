@@ -25,10 +25,9 @@ function landingTemplate(
       const required = element.required ? " required" : "";
       const hasError = Boolean(
         error &&
-          (Array.isArray(error.fields)
-            ? error.fields.includes(element.key)
-            : credentialsInvalid &&
-              ["login", "password"].includes(element.key)),
+        (Array.isArray(error.fields)
+          ? error.fields.includes(element.key)
+          : credentialsInvalid && ["login", "password"].includes(element.key)),
       );
       const help = text[`${element.key}Help`];
       const describedBy = [
