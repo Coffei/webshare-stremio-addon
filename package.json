@@ -22,7 +22,7 @@
     "string-similarity": "^4.0.4"
   },
   "devDependencies": {
-    "jest": "^29.7.0",
+    "jest": "^30.5.2",
     "prettier": "3.10.2",
     "supertest": "^7.3.2"
   }
