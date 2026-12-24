@@ -1,4 +1,4 @@
-const needle = require("needle");
+const { request: httpRequest } = require("../src/request");
 const freekeys = require("freekeys");
 const {
   findShowInfo,
@@ -6,7 +6,7 @@ const {
   clearMetadataCache,
 } = require("../src/meta");
 
-jest.mock("needle");
+jest.mock("../src/request");
 jest.mock("freekeys", () => jest.fn());
 
 const movie = {
@@ -30,7 +30,7 @@ describe("metadata provider recovery", () => {
   ])(
     "uses Cinemeta after empty TMDB %s results",
     async (type, id, resultKey, name) => {
-      needle.mockImplementation((method, url) =>
+      httpRequest.mockImplementation((method, url) =>
         Promise.resolve(
           response(
             url.includes("themoviedb")
@@ -44,7 +44,7 @@ describe("metadata provider recovery", () => {
         type,
       });
       expect(
-        needle.mock.calls.some((call) => call[1].includes("cinemeta")),
+        httpRequest.mock.calls.some((call) => call[1].includes("cinemeta")),
       ).toBe(true);
     },
   );
@@ -55,19 +55,19 @@ describe("metadata provider recovery", () => {
       if (kind === "rejected")
         freekeys.mockRejectedValue(new Error("key service offline"));
       else freekeys.mockResolvedValue({});
-      needle.mockResolvedValue(
+      httpRequest.mockResolvedValue(
         response({ meta: { name: "Fallback", releaseInfo: "2024" } }),
       );
       await expect(findShowInfo("movie", "tt123")).resolves.toMatchObject({
         name: "Fallback",
       });
-      expect(needle).toHaveBeenCalledTimes(1);
-      expect(needle.mock.calls[0][1]).toContain("cinemeta");
+      expect(httpRequest).toHaveBeenCalledTimes(1);
+      expect(httpRequest.mock.calls[0][1]).toContain("cinemeta");
     },
   );
 
   test("uses Cinemeta when TMDB rejects or returns malformed data", async () => {
-    needle.mockImplementation((method, url) => {
+    httpRequest.mockImplementation((method, url) => {
       if (url.includes("language=cs"))
         return Promise.reject(new Error("TMDB offline"));
       return Promise.resolve(
@@ -82,7 +82,7 @@ describe("metadata provider recovery", () => {
   });
 
   test("keeps a primary title when optional Slovak and English lookups fail", async () => {
-    needle.mockImplementation((method, url) =>
+    httpRequest.mockImplementation((method, url) =>
       url.includes("language=cs")
         ? Promise.resolve(
             response({
@@ -95,13 +95,13 @@ describe("metadata provider recovery", () => {
       name: "Test movie",
       originalName: "Test movie",
     });
-    expect(needle.mock.calls.some((call) => call[1].includes("cinemeta"))).toBe(
-      false,
-    );
+    expect(
+      httpRequest.mock.calls.some((call) => call[1].includes("cinemeta")),
+    ).toBe(false);
   });
 
   test("keeps a Slovak title when the Czech provider fails", async () => {
-    needle.mockImplementation((method, url) =>
+    httpRequest.mockImplementation((method, url) =>
       url.includes("language=sk")
         ? Promise.resolve(response({ movie_results: [movie] }))
         : Promise.reject(new Error("Czech lookup offline")),
@@ -113,7 +113,7 @@ describe("metadata provider recovery", () => {
   });
 
   test("returns no metadata for a valid Cinemeta no-match response", async () => {
-    needle.mockImplementation((method, url) =>
+    httpRequest.mockImplementation((method, url) =>
       Promise.resolve(
         response(
           url.includes("themoviedb") ? { movie_results: [] } : { meta: null },
@@ -124,7 +124,7 @@ describe("metadata provider recovery", () => {
   });
 
   test("retains season and episode when looking up TMDB series IDs", async () => {
-    needle.mockResolvedValue(
+    httpRequest.mockResolvedValue(
       response({
         name: "A show",
         original_name: "A show",
@@ -134,17 +134,17 @@ describe("metadata provider recovery", () => {
     await expect(
       findShowInfoInTmdb("series", "123:2:3"),
     ).resolves.toMatchObject({ name: "A show", series: "2", episode: "3" });
-    expect(needle.mock.calls[0][1]).toContain("/tv/123?");
+    expect(httpRequest.mock.calls[0][1]).toContain("/tv/123?");
   });
 
   test("does not request malformed episode IDs", async () => {
     await expect(findShowInfo("series", "tt123:1")).resolves.toBeNull();
-    expect(needle).not.toHaveBeenCalled();
+    expect(httpRequest).not.toHaveBeenCalled();
   });
 });
 
 test("malformed Cinemeta data is a service failure rather than no metadata", async () => {
-  needle.mockImplementation((method, url) =>
+  httpRequest.mockImplementation((method, url) =>
     Promise.resolve(
       response(
         url.includes("themoviedb")
@@ -159,45 +159,45 @@ test("malformed Cinemeta data is a service failure rather than no metadata", asy
 });
 
 test("reuses metadata and coalesces simultaneous title lookups", async () => {
-  needle.mockResolvedValue(response({ movie_results: [movie] }));
+  httpRequest.mockResolvedValue(response({ movie_results: [movie] }));
   const results = await Promise.all([
     findShowInfo("movie", "tt123"),
     findShowInfo("movie", "tt123"),
   ]);
   expect(results[0]).toEqual(results[1]);
   await findShowInfo("movie", "tt123");
-  expect(needle).toHaveBeenCalledTimes(2);
+  expect(httpRequest).toHaveBeenCalledTimes(2);
 });
 
 test("does not cache metadata errors or a broken fallback as no results", async () => {
-  needle.mockRejectedValue(new Error("provider offline"));
+  httpRequest.mockRejectedValue(new Error("provider offline"));
   await expect(findShowInfo("movie", "tt123")).rejects.toThrow(
     "provider offline",
   );
-  const failedRequests = needle.mock.calls.length;
-  needle.mockResolvedValue(response({ movie_results: [movie] }));
+  const failedRequests = httpRequest.mock.calls.length;
+  httpRequest.mockResolvedValue(response({ movie_results: [movie] }));
   await expect(findShowInfo("movie", "tt123")).resolves.toMatchObject({
     name: "Test movie",
   });
-  expect(needle.mock.calls.length).toBeGreaterThan(failedRequests);
+  expect(httpRequest.mock.calls.length).toBeGreaterThan(failedRequests);
 });
 
 test("refreshes metadata after five minutes", async () => {
   jest.useFakeTimers();
   try {
-    needle.mockResolvedValue(response({ movie_results: [movie] }));
+    httpRequest.mockResolvedValue(response({ movie_results: [movie] }));
     await findShowInfo("movie", "tt123");
-    expect(needle).toHaveBeenCalledTimes(2);
+    expect(httpRequest).toHaveBeenCalledTimes(2);
     await jest.advanceTimersByTimeAsync(5 * 60 * 1000);
     await findShowInfo("movie", "tt123");
-    expect(needle).toHaveBeenCalledTimes(4);
+    expect(httpRequest).toHaveBeenCalledTimes(4);
   } finally {
     jest.useRealTimers();
   }
 });
 
 test("episode metadata cache keys keep episode identities separate", async () => {
-  needle.mockResolvedValue(
+  httpRequest.mockResolvedValue(
     response({
       tv_results: [
         { name: "A show", original_name: "A show", original_language: "en" },
@@ -210,5 +210,5 @@ test("episode metadata cache keys keep episode identities separate", async () =>
   expect(await findShowInfo("series", "tt123:1:2")).toMatchObject({
     episode: "2",
   });
-  expect(needle).toHaveBeenCalledTimes(4);
+  expect(httpRequest).toHaveBeenCalledTimes(4);
 });

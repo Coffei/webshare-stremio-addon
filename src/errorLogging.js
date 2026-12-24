@@ -7,6 +7,7 @@ const knownCodes = new Set([
   "ENOTFOUND",
   "ESOCKETTIMEDOUT",
   "ABORT_ERR",
+  "UND_ERR_SOCKET",
   "UPSTREAM_ERROR",
 ]);
 const errorTypes = [

@@ -1,6 +1,6 @@
 const { searchStreams } = require("../src/streams");
-const needle = require("needle");
-jest.mock("needle");
+const { request: httpRequest } = require("../src/request");
+jest.mock("../src/request");
 
 const file = (ident, name, size = "1000000000", votes = "1") => ({
   name: "file",
@@ -19,7 +19,7 @@ const info = {
   type: "movie",
 };
 const respond = (files) =>
-  needle.mockImplementation(() => ({
+  httpRequest.mockImplementation(() => ({
     statusCode: 200,
     body: { children: [{ name: "status", value: "OK" }, ...files] },
   }));

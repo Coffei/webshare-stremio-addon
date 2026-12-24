@@ -1,6 +1,6 @@
-const needle = require("needle");
+const { request: httpRequest } = require("../src/request");
 const webshare = require("../src/webshare");
-jest.mock("needle");
+jest.mock("../src/request");
 
 const xml = (fields) => ({
   statusCode: 200,
@@ -20,21 +20,21 @@ afterEach(() => jest.restoreAllMocks());
 test("reuses the unchanged signed URL for ten minutes and refreshes at the boundary", async () => {
   const first = "https://example.com/video?signature=abc%2F123&expires=456";
   const next = "https://example.com/video?signature=new";
-  needle
+  httpRequest
     .mockResolvedValueOnce(xml({ status: "OK", link: first }))
     .mockResolvedValueOnce(xml({ status: "OK", link: next }));
   expect(webshare.PLAYBACK_URL_TTL_MS).toBe(600000);
   await expect(webshare.getUrl("file", "token")).resolves.toBe(first);
   now = 599999;
   await expect(webshare.getUrl("file", "token")).resolves.toBe(first);
-  expect(needle).toHaveBeenCalledTimes(1);
+  expect(httpRequest).toHaveBeenCalledTimes(1);
   now = 600000;
   await expect(webshare.getUrl("file", "token")).resolves.toBe(next);
-  expect(needle).toHaveBeenCalledTimes(2);
+  expect(httpRequest).toHaveBeenCalledTimes(2);
 });
 
 test("isolates cached URLs by both file and token", async () => {
-  needle
+  httpRequest
     .mockResolvedValueOnce(
       xml({ status: "OK", link: "https://example.com/alice/file" }),
     )
@@ -56,9 +56,9 @@ test("isolates cached URLs by both file and token", async () => {
   await expect(webshare.getUrl("file", "alice-token")).resolves.toBe(
     "https://example.com/alice/file",
   );
-  expect(needle).toHaveBeenCalledTimes(3);
+  expect(httpRequest).toHaveBeenCalledTimes(3);
   expect(
-    needle.mock.calls.map((call) =>
+    httpRequest.mock.calls.map((call) =>
       Object.fromEntries(new URLSearchParams(call[2])),
     ),
   ).toEqual([
@@ -73,7 +73,7 @@ test("concurrent requests share one file_link lookup", async () => {
   const pending = new Promise((yes) => {
     resolve = yes;
   });
-  needle.mockReturnValue(pending);
+  httpRequest.mockReturnValue(pending);
   const first = webshare.getUrl("file", "token");
   const second = webshare.getUrl("file", "token");
   resolve(xml({ status: "OK", link: "https://example.com/video" }));
@@ -81,7 +81,7 @@ test("concurrent requests share one file_link lookup", async () => {
     "https://example.com/video",
     "https://example.com/video",
   ]);
-  expect(needle).toHaveBeenCalledTimes(1);
+  expect(httpRequest).toHaveBeenCalledTimes(1);
 });
 
 test.each([
@@ -92,7 +92,7 @@ test.each([
 ])(
   "failed and incomplete file_link responses are not cached: %p",
   async (response) => {
-    needle
+    httpRequest
       .mockResolvedValueOnce(response)
       .mockResolvedValueOnce(
         xml({ status: "OK", link: "https://example.com/retry" }),
@@ -106,6 +106,6 @@ test.each([
     await expect(webshare.getUrl("file", "token")).resolves.toBe(
       "https://example.com/retry",
     );
-    expect(needle).toHaveBeenCalledTimes(2);
+    expect(httpRequest).toHaveBeenCalledTimes(2);
   },
 );

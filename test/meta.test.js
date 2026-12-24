@@ -1,11 +1,11 @@
-const needle = require("needle");
+const { request: httpRequest } = require("../src/request");
 const {
   findShowInfo,
   findShowInfoInTmdb,
   clearMetadataCache,
 } = require("../src/meta");
 
-jest.mock("needle");
+jest.mock("../src/request");
 jest.mock("freekeys", () =>
   jest.fn(() => Promise.resolve({ tmdb_key: "test-key" })),
 );
@@ -19,7 +19,7 @@ describe("meta.js", () => {
   describe("findShowInfo", () => {
     describe("movies", () => {
       it("returns TMDB result with cs/sk names when found", async () => {
-        needle.mockImplementation((method, url) => {
+        httpRequest.mockImplementation((method, url) => {
           if (url.includes("language=cs")) {
             return {
               statusCode: 200,
@@ -66,7 +66,7 @@ describe("meta.js", () => {
       });
 
       it("fetches English name when original language is not English", async () => {
-        needle.mockImplementation((method, url) => {
+        httpRequest.mockImplementation((method, url) => {
           if (url.includes("language=cs")) {
             return {
               statusCode: 200,
@@ -126,7 +126,7 @@ describe("meta.js", () => {
       });
 
       it("skips English fetch when original language IS English", async () => {
-        needle.mockImplementation((method, url) => {
+        httpRequest.mockImplementation((method, url) => {
           if (url.includes("language=cs")) {
             return {
               statusCode: 200,
@@ -164,7 +164,7 @@ describe("meta.js", () => {
 
         expect(result.nameEn).toBeUndefined();
         // Verify English endpoint was NOT called (only cs and sk)
-        const calls = needle.mock.calls;
+        const calls = httpRequest.mock.calls;
         const englishCalls = calls.filter(
           (call) =>
             !call[1].includes("language=cs") &&
@@ -174,7 +174,7 @@ describe("meta.js", () => {
       });
 
       it("falls back to Cinemeta when TMDB returns no results", async () => {
-        needle.mockImplementation((method, url) => {
+        httpRequest.mockImplementation((method, url) => {
           if (url.includes("themoviedb.org")) {
             return {
               statusCode: 200,
@@ -208,7 +208,7 @@ describe("meta.js", () => {
       });
 
       it("falls back to Cinemeta when TMDB returns non-200 status", async () => {
-        needle.mockImplementation((method, url) => {
+        httpRequest.mockImplementation((method, url) => {
           if (url.includes("themoviedb.org")) {
             return {
               statusCode: 500,
@@ -240,10 +240,12 @@ describe("meta.js", () => {
       });
 
       it("reports a provider failure when both TMDB and Cinemeta fail", async () => {
-        needle.mockImplementation(() => ({
-          statusCode: 500,
-          body: null,
-        }));
+        httpRequest.mockRejectedValue(
+          Object.assign(new Error("upstream failure"), {
+            code: "UPSTREAM_ERROR",
+            statusCode: 500,
+          }),
+        );
 
         await expect(findShowInfo("movie", "tt0000000")).rejects.toMatchObject({
           statusCode: 500,
@@ -253,7 +255,7 @@ describe("meta.js", () => {
 
     describe("series", () => {
       it("returns TMDB result with parsed season/episode from ID", async () => {
-        needle.mockImplementation((method, url) => {
+        httpRequest.mockImplementation((method, url) => {
           if (url.includes("language=cs")) {
             return {
               statusCode: 200,
@@ -300,7 +302,7 @@ describe("meta.js", () => {
       });
 
       it("fetches English name for non-English series", async () => {
-        needle.mockImplementation((method, url) => {
+        httpRequest.mockImplementation((method, url) => {
           if (url.includes("language=cs")) {
             return {
               statusCode: 200,
@@ -359,7 +361,7 @@ describe("meta.js", () => {
       });
 
       it("falls back to Cinemeta when TMDB returns non-200 status", async () => {
-        needle.mockImplementation((method, url) => {
+        httpRequest.mockImplementation((method, url) => {
           if (url.includes("themoviedb.org")) {
             // Return non-200 to trigger fallback
             return {
@@ -403,7 +405,7 @@ describe("meta.js", () => {
   describe("findShowInfoInTmdb", () => {
     describe("movies", () => {
       it("returns movie info with all name variants", async () => {
-        needle.mockImplementation((method, url) => {
+        httpRequest.mockImplementation((method, url) => {
           if (url.includes("language=cs")) {
             return {
               statusCode: 200,
@@ -442,7 +444,7 @@ describe("meta.js", () => {
       });
 
       it("fetches English name for non-English movies", async () => {
-        needle.mockImplementation((method, url) => {
+        httpRequest.mockImplementation((method, url) => {
           if (url.includes("language=cs")) {
             return {
               statusCode: 200,
@@ -490,10 +492,12 @@ describe("meta.js", () => {
       });
 
       it("reports the upstream API error", async () => {
-        needle.mockImplementation(() => ({
-          statusCode: 500,
-          body: {},
-        }));
+        httpRequest.mockRejectedValue(
+          Object.assign(new Error("upstream failure"), {
+            code: "UPSTREAM_ERROR",
+            statusCode: 500,
+          }),
+        );
 
         await expect(
           findShowInfoInTmdb("movie", "999999999"),
@@ -503,7 +507,7 @@ describe("meta.js", () => {
 
     describe("series", () => {
       it("returns series info with season/episode parsed", async () => {
-        needle.mockImplementation((method, url) => {
+        httpRequest.mockImplementation((method, url) => {
           if (url.includes("language=cs")) {
             return {
               statusCode: 200,
@@ -542,7 +546,7 @@ describe("meta.js", () => {
       });
 
       it("fetches English name for non-English series", async () => {
-        needle.mockImplementation((method, url) => {
+        httpRequest.mockImplementation((method, url) => {
           if (url.includes("language=cs")) {
             return {
               statusCode: 200,

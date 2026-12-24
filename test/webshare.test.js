@@ -1,8 +1,8 @@
 const webshare = require("../src/webshare");
-const needle = require("needle");
+const { request: httpRequest } = require("../src/request");
 const { saltPassword } = require("../src/webshare");
 
-jest.mock("needle");
+jest.mock("../src/request");
 
 // Tests for stream-related functions have been moved to streams.test.js
 // This file now only contains tests for the raw Webshare API webshare.js
@@ -27,7 +27,7 @@ test("search returns raw results from API", async () => {
     },
   };
 
-  needle.mockImplementation(() => mockResponse);
+  httpRequest.mockImplementation(() => mockResponse);
 
   const results = await webshare.search("test query", "token123");
 
@@ -50,7 +50,7 @@ test.each(["ident", "name", "size", "positive_votes", "negative_votes"])(
       negative_votes: "0",
     };
     delete fields[missing];
-    needle.mockResolvedValue({
+    httpRequest.mockResolvedValue({
       statusCode: 200,
       body: {
         children: [
@@ -81,7 +81,7 @@ test("password is salted properly", async () => {
       ],
     },
   };
-  needle.mockImplementation(() => mockResponse);
+  httpRequest.mockImplementation(() => mockResponse);
   const password = "testing";
   const salted = await saltPassword("test", password);
   expect(salted).toEqual("1ae7b498bbb0b1213b1c0b139519106ced268019");
@@ -97,7 +97,7 @@ test("long password can be salted", async () => {
       ],
     },
   };
-  needle.mockImplementation(() => mockResponse);
+  httpRequest.mockImplementation(() => mockResponse);
   const password =
     "1234567890123456789012345678901234567890123456789012345678901234567890";
 
@@ -124,7 +124,7 @@ describe("playback link responses", () => {
   test.each([undefined, null, "", "   ", 42, {}])(
     "requires a nonempty string in the file_link response: %p",
     async (link) => {
-      needle.mockResolvedValue(fileLinkResponse(link));
+      httpRequest.mockResolvedValue(fileLinkResponse(link));
 
       await expect(webshare.getUrl("ident", "token")).rejects.toMatchObject({
         code: "service_unavailable",
@@ -137,13 +137,13 @@ describe("playback link responses", () => {
     "http://example.com/video.mp4",
     "not-a-url",
   ])("passes Webshare's nonempty link through unchanged: %s", async (link) => {
-    needle.mockResolvedValue(fileLinkResponse(link));
+    httpRequest.mockResolvedValue(fileLinkResponse(link));
 
     await expect(webshare.getUrl("ident", "token")).resolves.toBe(link);
   });
 
   test("preserves the API error classification when no link can be issued", async () => {
-    needle.mockResolvedValue({
+    httpRequest.mockResolvedValue({
       statusCode: 200,
       body: {
         children: [

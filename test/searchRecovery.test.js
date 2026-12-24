@@ -1,7 +1,7 @@
-const needle = require("needle");
+const { request: httpRequest } = require("../src/request");
 const { searchStreams } = require("../src/streams");
 
-jest.mock("needle");
+jest.mock("../src/request");
 
 const info = {
   name: "Example",
@@ -27,7 +27,7 @@ const response = (children) => ({
 beforeEach(() => jest.resetAllMocks());
 
 test("keeps playable results when another localized query fails", async () => {
-  needle
+  httpRequest
     .mockRejectedValueOnce(new Error("query failed"))
     .mockResolvedValueOnce(response([file]));
   await expect(searchStreams(info, "token")).resolves.toEqual([
@@ -36,12 +36,12 @@ test("keeps playable results when another localized query fails", async () => {
 });
 
 test("throws when every query fails", async () => {
-  needle.mockRejectedValue(new Error("service offline"));
+  httpRequest.mockRejectedValue(new Error("service offline"));
   await expect(searchStreams(info, "token")).rejects.toThrow("service offline");
 });
 
 test("preserves a genuine no-results response", async () => {
-  needle.mockResolvedValue(response([{ name: "status", value: "OK" }]));
+  httpRequest.mockResolvedValue(response([{ name: "status", value: "OK" }]));
   await expect(searchStreams(info, "token")).resolves.toEqual([]);
 });
 
@@ -60,7 +60,7 @@ test.each([
 ])(
   "does not report upstream failures as a successful empty search",
   async (result) => {
-    needle.mockResolvedValue(result);
+    httpRequest.mockResolvedValue(result);
     await expect(searchStreams(info, "token")).rejects.toThrow();
   },
 );

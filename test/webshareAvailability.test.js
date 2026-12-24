@@ -1,8 +1,8 @@
 const { searchStreams } = require("../src/streams");
 const webshare = require("../src/webshare");
-const needle = require("needle");
+const { request: httpRequest } = require("../src/request");
 
-jest.mock("needle");
+jest.mock("../src/request");
 
 const fields = (values) =>
   Object.entries(values).map(([name, value]) => ({ name, value }));
@@ -38,7 +38,7 @@ describe("Webshare file availability", () => {
   it.each(["direct", "automatic"])(
     "filters known unplayable files in %s search while retaining omitted flags",
     async (mode) => {
-      needle.mockResolvedValue({
+      httpRequest.mockResolvedValue({
         statusCode: 200,
         body: {
           children: [
@@ -75,10 +75,10 @@ describe("Webshare file availability", () => {
     ["removed", { removed: "1" }],
     ["unavailable", { available: "0" }],
   ])("rejects current file info marked %s", async (_, state) => {
-    needle.mockResolvedValue(info(state));
+    httpRequest.mockResolvedValue(info(state));
 
     await expect(webshare.getById("ident", "token")).resolves.toBeNull();
-    expect(needle).toHaveBeenCalledTimes(1);
+    expect(httpRequest).toHaveBeenCalledTimes(1);
   });
 
   it.each([
@@ -86,7 +86,7 @@ describe("Webshare file availability", () => {
     ["FILE_INFO_FATAL_2", "file_locked"],
     ["FILE_INFO_FATAL_3", "file_private"],
   ])("does not return playable info for %s", async (code, expectedCode) => {
-    needle.mockResolvedValue({
+    httpRequest.mockResolvedValue({
       statusCode: 200,
       body: { children: fields({ status: "FATAL", code }) },
     });
@@ -97,7 +97,7 @@ describe("Webshare file availability", () => {
   });
 
   it("retains the raw filename and correct episode information for playable files", async () => {
-    needle.mockResolvedValue(
+    httpRequest.mockResolvedValue(
       info({ password: "0", removed: "0", available: "1" }),
     );
 
@@ -117,18 +117,18 @@ describe("Webshare file availability", () => {
       SeasonEpisode: { season: 1, episode: 2 },
       parsedTitle: { resolution: "1080p" },
     });
-    expect(needle).toHaveBeenCalledTimes(1);
-    expect(needle.mock.calls[0].slice(0, 2)).toEqual([
+    expect(httpRequest).toHaveBeenCalledTimes(1);
+    expect(httpRequest.mock.calls[0].slice(0, 2)).toEqual([
       "post",
       "https://webshare.cz/api/file_info/",
     ]);
-    expect(new URLSearchParams(needle.mock.calls[0][2]).get("ident")).toBe(
+    expect(new URLSearchParams(httpRequest.mock.calls[0][2]).get("ident")).toBe(
       "ident",
     );
   });
 
   it("does not conceal malformed service responses as unavailable files", async () => {
-    needle.mockResolvedValue({ statusCode: 200, body: "upstream error" });
+    httpRequest.mockResolvedValue({ statusCode: 200, body: "upstream error" });
 
     await expect(webshare.getById("ident", "token")).rejects.toMatchObject({
       code: "service_unavailable",

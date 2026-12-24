@@ -2,8 +2,6 @@ const http = require("node:http");
 const { request } = require("../src/request");
 const { classifyError } = require("../src/errors");
 
-jest.unmock("needle");
-
 const expectTimeout = async (result) => {
   await expect(
     result.catch((error) => ({ error, failure: classifyError(error) })),
@@ -12,21 +10,6 @@ const expectTimeout = async (result) => {
     failure: { code: "timeout", status: 504 },
   });
 };
-
-test("classifies a real Needle connection timeout as a gateway timeout", async () => {
-  // Stall DNS without contacting an external service.
-  const agent = new http.Agent({ lookup: () => {} });
-  try {
-    await expectTimeout(
-      request("get", "http://delayed-dns.invalid/", null, {
-        agent,
-        open_timeout: 50,
-      }),
-    );
-  } finally {
-    agent.destroy();
-  }
-});
 
 const withServer = async (handler, run) => {
   const server = http.createServer(handler);
@@ -40,7 +23,7 @@ const withServer = async (handler, run) => {
 };
 
 test.each(["response", "read"])(
-  "classifies a real Needle %s timeout as a gateway timeout",
+  "classifies a real %s timeout as a gateway timeout",
   async (phase) => {
     await withServer(
       (req, res) => {
@@ -49,15 +32,31 @@ test.each(["response", "read"])(
           res.write("unfinished response");
         }
       },
-      (url) =>
-        expectTimeout(
-          request("get", url, null, {
-            [`${phase}_timeout`]: 50,
-          }),
-        ),
+      (url) => expectTimeout(request("get", url, null, { timeout: 50 })),
     );
   },
 );
+
+test("parses a real XML response", async () => {
+  await withServer(
+    (req, res) => {
+      res.writeHead(200, { "content-type": "text/xml; charset=utf-8" });
+      res.end("<response><status>OK</status><ident>abc</ident></response>");
+    },
+    async (url) => {
+      await expect(request("get", url)).resolves.toMatchObject({
+        statusCode: 200,
+        body: {
+          name: "response",
+          children: [
+            { name: "status", value: "OK" },
+            { name: "ident", value: "abc" },
+          ],
+        },
+      });
+    },
+  );
+});
 
 test("keeps a genuine connection reset distinct from a timeout", async () => {
   await withServer(
@@ -69,8 +68,43 @@ test("keeps a genuine connection reset distinct from a timeout", async () => {
           failure: classifyError(error),
         })),
       ).resolves.toMatchObject({
-        error: { code: "ECONNRESET" },
+        error: { code: "UND_ERR_SOCKET" },
         failure: { code: "service_unavailable", status: 502 },
+      });
+    },
+  );
+});
+
+test("releases the connection of a rejected response with an unread body", async () => {
+  let connectionClosed;
+  await withServer(
+    (req, res) => {
+      connectionClosed = new Promise((resolve) =>
+        req.socket.once("close", resolve),
+      );
+      res.writeHead(500);
+      res.write("unfinished error page");
+    },
+    async (url) => {
+      await expect(request("get", url)).rejects.toMatchObject({
+        code: "UPSTREAM_ERROR",
+        statusCode: 500,
+      });
+      await connectionClosed;
+    },
+  );
+}, 2000);
+
+test("preserves the error code when the connection drops while reading the body", async () => {
+  await withServer(
+    (req, res) => {
+      res.writeHead(200, { "content-length": "100" });
+      res.write("partial", () => setTimeout(() => req.socket.destroy(), 50));
+    },
+    async (url) => {
+      await expect(request("get", url)).rejects.toMatchObject({
+        message: "terminated",
+        code: "UND_ERR_SOCKET",
       });
     },
   );

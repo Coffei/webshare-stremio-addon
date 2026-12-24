@@ -1,6 +1,11 @@
-const needle = require("needle");
+const sax = require("sax");
 
 const REQUEST_TIMEOUT_MS = 10000;
+const TIMEOUT_CAUSE_CODES = new Set([
+  "UND_ERR_CONNECT_TIMEOUT",
+  "UND_ERR_HEADERS_TIMEOUT",
+  "UND_ERR_BODY_TIMEOUT",
+]);
 
 const timeoutError = () => {
   const error = new Error("The upstream service took too long to respond.");
@@ -8,52 +13,104 @@ const timeoutError = () => {
   return error;
 };
 
-// Needle supports phase timeouts and AbortSignal; also bound the entire request.
-// https://github.com/tomas/needle#request-options
+const parseXml = (text) => {
+  const stack = [];
+  let root;
+  const parser = sax.parser(true, { trim: true, lowercase: true });
+  parser.onerror = (error) => {
+    throw error;
+  };
+  parser.ontext = parser.oncdata = (value) => {
+    const current = stack[stack.length - 1];
+    if (current) current.value += value;
+  };
+  parser.onopentag = (node) => {
+    const element = {
+      name: node.name || "",
+      value: "",
+      attributes: node.attributes || {},
+      children: [],
+    };
+    const parent = stack[stack.length - 1];
+    if (parent) parent.children.push(element);
+    else root = element;
+    stack.push(element);
+  };
+  parser.onclosetag = () => {
+    stack.pop();
+  };
+  parser.write(text).close();
+  return root;
+};
+
+const parseBody = async (response) => {
+  const text = await response.text();
+  if (!text) return text;
+  const contentType =
+    response.headers?.get("content-type")?.toLowerCase() || "";
+  if (contentType.includes("json")) {
+    try {
+      return JSON.parse(text);
+    } catch {
+      return text;
+    }
+  }
+  if (contentType.includes("xml")) {
+    try {
+      return parseXml(text);
+    } catch {
+      return text;
+    }
+  }
+  return text;
+};
+
 const request = async (method, url, data = null, options = {}) => {
+  const { timeout = REQUEST_TIMEOUT_MS, ...fetchOptions } = options;
   const controller = new AbortController();
   let timer;
-  const deadline = new Promise((resolve, reject) => {
+  const deadline = new Promise((_, reject) => {
     timer = setTimeout(() => {
       reject(timeoutError());
       controller.abort();
-    }, REQUEST_TIMEOUT_MS);
+    }, timeout);
   });
-  try {
-    const response = await Promise.race([
-      new Promise((resolve, reject) => {
-        const upstream = needle.request(
-          method,
-          url,
-          data,
-          {
-            open_timeout: 5000,
-            response_timeout: REQUEST_TIMEOUT_MS,
-            read_timeout: REQUEST_TIMEOUT_MS,
-            ...options,
-            signal: controller.signal,
-          },
-          (error, response) => (error ? reject(error) : resolve(response)),
+
+  const perform = async () => {
+    try {
+      const response = await fetch(url, {
+        ...fetchOptions,
+        method: method.toUpperCase(),
+        ...(data == null ? {} : { body: data }),
+        signal: controller.signal,
+      });
+      if (
+        !Number.isInteger(response?.status) ||
+        response.status < 200 ||
+        response.status >= 300
+      ) {
+        // An unread body would keep its connection open until garbage collection.
+        await response?.body?.cancel().catch(() => {});
+        const error = new Error(
+          "The upstream service returned an invalid response.",
         );
-        // Needle reports phase timeouts as ECONNRESET or an untyped read error.
-        // Normalize only its timeout event; genuine socket resets stay distinct.
-        upstream.once("timeout", () => reject(timeoutError()));
-      }),
-      deadline,
-    ]);
-    if (
-      !Number.isInteger(response?.statusCode) ||
-      response.statusCode < 200 ||
-      response.statusCode >= 300
-    ) {
-      const error = new Error(
-        "The upstream service returned an invalid response.",
-      );
-      error.code = "UPSTREAM_ERROR";
-      error.statusCode = response?.statusCode;
+        error.code = "UPSTREAM_ERROR";
+        error.statusCode = response?.status;
+        throw error;
+      }
+      return { statusCode: response.status, body: await parseBody(response) };
+    } catch (error) {
+      if (error && typeof error === "object") {
+        const causeCode = error.cause?.code;
+        if (TIMEOUT_CAUSE_CODES.has(causeCode)) error.code = "ETIMEDOUT";
+        else if (!error.code && causeCode) error.code = causeCode;
+      }
       throw error;
     }
-    return response;
+  };
+
+  try {
+    return await Promise.race([perform(), deadline]);
   } finally {
     clearTimeout(timer);
   }

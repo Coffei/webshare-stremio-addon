@@ -24,7 +24,7 @@ CI (`.github/workflows/node.js.yml`) runs `npm ci`, `npm test`, `npm run check` 
 
 ## Testing gotchas
 
-- Tests never hit the network. HTTP goes through `src/request.js` -> `needle`, and tests use `jest.mock("needle")` with the manual mock in `__mocks__/needle.js` (promise-based `needle()` plus callback/event API). `freekeys` is mocked where needed.
+- Tests never hit the network. HTTP goes through `src/request.js` using native `fetch`; tests mock `../src/request` with `jest.mock("../src/request")` and the request tests mock global `fetch`. `freekeys` is mocked where needed.
 - Module-level TTL caches persist across tests. Clear them in `beforeEach`: `clearTokenCache()` (`src/auth.js`), `clearPlaybackUrlCache()` (`src/webshare.js`), `clearMetadataCache()` (`src/meta.js`).
 - Route tests often mock `../src/webshare`, `../src/streams`, and `../src/meta`; check existing test setup before adding mocks.
 

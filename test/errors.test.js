@@ -1,8 +1,8 @@
-const needle = require("needle");
+const { request: httpRequest } = require("../src/request");
 const webshare = require("../src/webshare");
 const { AddonError, classifyError } = require("../src/errors");
 
-jest.mock("needle");
+jest.mock("../src/request");
 
 const xml = (...children) => ({ statusCode: 200, body: { children } });
 const node = (name, value) => ({ name, value });
@@ -59,7 +59,7 @@ test.each([
 ])(
   "maps Webshare %s to %s without upstream message content",
   async (code, expectedCode, invoke) => {
-    needle.mockResolvedValue(fatal(code));
+    httpRequest.mockResolvedValue(fatal(code));
     await expect(invoke()).rejects.toMatchObject({ code: expectedCode });
     await expect(invoke()).rejects.not.toThrow("SECRET");
   },
@@ -73,7 +73,12 @@ test.each([
 ])(
   "does not infer Webshare session state from an undocumented HTTP 401",
   async (invoke) => {
-    needle.mockResolvedValue({ statusCode: 401 });
+    httpRequest.mockRejectedValue(
+      Object.assign(new Error("upstream failure"), {
+        code: "UPSTREAM_ERROR",
+        statusCode: 401,
+      }),
+    );
     await expect(invoke()).rejects.toMatchObject({
       code: "UPSTREAM_ERROR",
       statusCode: 401,
@@ -89,7 +94,7 @@ test.each([
 ])(
   "rejects a successful status with a missing required %s payload",
   async (invoke) => {
-    needle.mockResolvedValue(xml(node("status", "OK")));
+    httpRequest.mockResolvedValue(xml(node("status", "OK")));
     await expect(invoke()).rejects.toMatchObject({
       code: "service_unavailable",
     });
@@ -97,7 +102,7 @@ test.each([
 );
 
 test("rejects malformed XML and search responses missing a status", async () => {
-  needle
+  httpRequest
     .mockResolvedValueOnce({ statusCode: 200, body: "not XML" })
     .mockResolvedValueOnce(xml());
   await expect(webshare.login("user", "digest")).rejects.toMatchObject({
@@ -109,12 +114,14 @@ test("rejects malformed XML and search responses missing a status", async () => 
 });
 
 test("form encodes username characters before requesting a salt", async () => {
-  needle.mockResolvedValue(xml(node("status", "OK"), node("salt", "abcd1234")));
+  httpRequest.mockResolvedValue(
+    xml(node("status", "OK"), node("salt", "abcd1234")),
+  );
   await webshare.saltPassword("user+name@example.com&extra=value", "password");
   expect(
-    new URLSearchParams(needle.mock.calls[0][2]).get("username_or_email"),
+    new URLSearchParams(httpRequest.mock.calls[0][2]).get("username_or_email"),
   ).toBe("user+name@example.com&extra=value");
-  expect(needle.mock.calls[0][3].headers["content-type"]).toContain(
+  expect(httpRequest.mock.calls[0][3].headers["content-type"]).toContain(
     "application/x-www-form-urlencoded",
   );
 });
