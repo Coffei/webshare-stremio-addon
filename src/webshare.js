@@ -1,3 +1,4 @@
+const { createHash } = require("node:crypto");
 const { request } = require("./request");
 const { AddonError } = require("./errors");
 const { createTTLCache } = require("./cache");
@@ -6,8 +7,7 @@ const {
   requireValue,
   findValue,
 } = require("./webshareResponse");
-const md5 = require("cryptmd5");
-const sha1 = require("sha1");
+const { md5Crypt } = require("./md5Crypt");
 const formencode = require("form-urlencoded");
 const ptt = require("parse-torrent-title");
 const { extractSeasonEpisode, extractLanguage } = require("./filenameParser");
@@ -113,7 +113,7 @@ const webshare = {
   saltPassword: async (user, password) => {
     const children = await postApi("salt", { username_or_email: user });
     const salt = requireValue(children, "salt");
-    return sha1(md5.cryptMD5(password, salt));
+    return createHash("sha1").update(md5Crypt(password, salt)).digest("hex");
   },
   login: async (user, saltedPassword) => {
     const children = await postApi("login", {

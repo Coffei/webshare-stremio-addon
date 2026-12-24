@@ -11,14 +11,12 @@
     "check": "biome check ."
   },
   "dependencies": {
-    "cryptmd5": "^0.1.2",
     "express": "^5.1.0",
     "filesize": "^11.0.36",
     "form-urlencoded": "^6.1.4",
     "freekeys": "^0.0.4",
     "parse-torrent-title": "^1.4.0",
     "sax": "^2.0.0",
-    "sha1": "^1.1.1",
     "stremio-addon-sdk": "1.6.x",
     "string-similarity": "^4.0.4"
   },
