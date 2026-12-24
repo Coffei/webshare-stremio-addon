@@ -100,6 +100,14 @@ const manifest = {
 
 const builder = new addonBuilder(manifest);
 
+async function searchStreamsForInfo(info, config) {
+  if (!info) return { streams: [] };
+  const streams = await withToken(config || {}, (token) =>
+    searchStreams(info, token, config),
+  );
+  return { streams };
+}
+
 builder.defineStreamHandler(async function (args) {
   try {
     const code = helpCode(args.id);
@@ -109,13 +117,7 @@ builder.defineStreamHandler(async function (args) {
       };
     if (args.id.startsWith("tt")) {
       const info = await findShowInfo(args.type, args.id);
-      if (info) {
-        const streams = await withToken(args.config || {}, (token) =>
-          searchStreams(info, token, args.config),
-        );
-
-        return { streams: streams };
-      }
+      return await searchStreamsForInfo(info, args.config);
     } else if (args.id.startsWith("coffei.webshare:")) {
       const wsId = args.id.substring(16);
       return await withToken(args.config || {}, async (token) => {
@@ -134,13 +136,7 @@ builder.defineStreamHandler(async function (args) {
     } else if (args.id.startsWith("tmdb:")) {
       const id = args.id.substring(5);
       const info = await findShowInfoInTmdb(args.type, id);
-      if (info) {
-        const streams = await withToken(args.config || {}, (token) =>
-          searchStreams(info, token, args.config),
-        );
-
-        return { streams: streams };
-      }
+      return await searchStreamsForInfo(info, args.config);
     } else {
       return { streams: [] };
     }
@@ -248,80 +244,86 @@ app.get(["/configure", "/"], (req, res) => {
   res.end(landingHTML);
 });
 
+const hasValidCredentials = (login, password) => {
+  if (typeof login !== "string" || typeof password !== "string") return false;
+  return Boolean(login.trim() && password);
+};
+
+const authenticate = async (login, password) => {
+  if (!hasValidCredentials(login, password))
+    throw new AddonError("invalid_credentials");
+  const salted = await webshare.saltPassword(login, password);
+  const token = await webshare.login(login, salted);
+  if (!token) throw new AddonError("service_unavailable");
+  return { salted, token };
+};
+
+const authenticateForConfig = async (login, password) => {
+  try {
+    return { credentials: await authenticate(login, password) };
+  } catch (error) {
+    return { failure: logError("Configuration failed:", error) };
+  }
+};
+
+const buildInstallationConfig = (
+  { login, enableSearch },
+  salted,
+  preferences,
+) => ({
+  login,
+  saltedPassword: salted,
+  enableSearch: Boolean(enableSearch),
+  ...serializePreferences(preferences),
+});
+
+const buildInstallationLinks = (config) => {
+  const manifestPath = `${encodeURIComponent(JSON.stringify(config))}/manifest.json`;
+  const httpManifestUrl = new URL(manifestPath, url).toString();
+  return {
+    httpManifestUrl,
+    desktopUrl: `stremio://${host}/${manifestPath}`,
+    webUrl: `https://web.stremio.com/#/addons?addon=${encodeURIComponent(httpManifestUrl)}`,
+  };
+};
+
+const sendLandingPage = (res, body, error, status = 200) =>
+  res
+    .status(status)
+    .type("html")
+    .send(landingTemplate(manifest, error, body, body.lang, true));
+
 // Verify credentials and show an installation handoff with a manual fallback.
 app.post("/configure", async (req, res) => {
   res.set({ "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" });
   const { preferences, invalidFields } = validatePreferences(req.body);
   if (invalidFields.length) {
-    return res
-      .status(400)
-      .type("html")
-      .send(
-        landingTemplate(
-          manifest,
-          {
-            code: "INVALID_PREFERENCES",
-            message: getCopy(req.body.lang).invalidPreferences,
-            fields: invalidFields,
-          },
-          req.body,
-          req.body.lang,
-          true,
-        ),
-      );
-  }
-  const { login, password, install, enableSearch } = req.body;
-  let salted;
-  let token;
-  let failure;
-  try {
-    if (
-      typeof login !== "string" ||
-      !login.trim() ||
-      typeof password !== "string" ||
-      !password
-    ) {
-      throw new AddonError("invalid_credentials");
-    }
-    salted = await webshare.saltPassword(login, password);
-    token = await webshare.login(login, salted);
-    if (!token) throw new AddonError("service_unavailable");
-  } catch (error) {
-    failure = logError("Configuration failed:", error);
-  }
-  if (token) {
-    const config = {
-      login,
-      saltedPassword: salted,
-      enableSearch: Boolean(enableSearch),
-      ...serializePreferences(preferences),
-    };
-
-    const manifestPath = `${encodeURIComponent(JSON.stringify(config))}/manifest.json`;
-    const httpManifestUrl = new URL(manifestPath, url).toString();
-
-    const desktopUrl = `stremio://${host}/${manifestPath}`;
-    const webUrl = `https://web.stremio.com/#/addons?addon=${encodeURIComponent(httpManifestUrl)}`;
-
-    const html = installationTemplate(
-      manifest,
-      { httpManifestUrl, desktopUrl, webUrl },
-      req.body.lang,
-      install === "web" ? "web" : "desktop",
-    );
-    res.type("html").send(html);
-  } else {
-    const landingHTML = landingTemplate(
-      manifest,
-      failure,
+    return sendLandingPage(
+      res,
       req.body,
-      req.body.lang,
-      true,
+      {
+        code: "INVALID_PREFERENCES",
+        message: getCopy(req.body.lang).invalidPreferences,
+        fields: invalidFields,
+      },
+      400,
     );
-    res.set("Cache-Control", "no-store");
-    res.setHeader("content-type", "text/html");
-    res.end(landingHTML);
   }
+
+  const { login, password, install } = req.body;
+  const { credentials, failure } = await authenticateForConfig(login, password);
+  if (!credentials) return sendLandingPage(res, req.body, failure);
+
+  const config = buildInstallationConfig(
+    req.body,
+    credentials.salted,
+    preferences,
+  );
+  const links = buildInstallationLinks(config);
+  const installTarget = install === "web" ? "web" : "desktop";
+  res
+    .type("html")
+    .send(installationTemplate(manifest, links, req.body.lang, installTarget));
 });
 
 // Custom getUrl endpoint

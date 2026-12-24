@@ -47,32 +47,61 @@ const findInCinemeta = async (type, parsedId) => {
   };
 };
 
-const findInTmdb = async (type, parsedId, byImdb) => {
-  const key = await getTmdbKey();
-  const base = byImdb
+const tmdbTitleKey = (type) => (type === "series" ? "name" : "title");
+
+const tmdbEndpoint = (type, parsedId, byImdb, key) => {
+  const resource = byImdb
     ? `find/${parsedId.id}`
     : `${type === "series" ? "tv" : "movie"}/${parsedId.id}`;
-  const endpoint = `https://api.themoviedb.org/3/${base}?api_key=${encodeURIComponent(key)}${byImdb ? "&external_source=imdb_id" : ""}`;
-  const titleKey = type === "series" ? "name" : "title";
-  const fetchTitle = async (language) => {
-    const resp = await request(
-      "get",
-      endpoint + (language ? `&language=${language}` : ""),
-    );
-    let result = resp.body;
-    if (byImdb) {
-      const results =
-        resp.body?.[type === "series" ? "tv_results" : "movie_results"];
-      if (!Array.isArray(results))
-        throw new Error("Invalid TMDB metadata response.");
-      if (!results.length) return null;
-      result = results[0];
-    }
-    if (typeof result?.[titleKey] !== "string" || !result[titleKey].trim()) {
-      throw new Error("Invalid TMDB metadata response.");
-    }
-    return result;
+  const source = byImdb ? "&external_source=imdb_id" : "";
+  return `https://api.themoviedb.org/3/${resource}?api_key=${encodeURIComponent(key)}${source}`;
+};
+
+const validateTmdbTitle = (result, titleKey) => {
+  const title = result?.[titleKey];
+  if (typeof title !== "string" || !title.trim()) {
+    throw new Error("Invalid TMDB metadata response.");
+  }
+  return result;
+};
+
+const parseTmdbResult = (body, type, byImdb) => {
+  const titleKey = tmdbTitleKey(type);
+  if (!byImdb) return validateTmdbTitle(body, titleKey);
+  const resultsKey = type === "series" ? "tv_results" : "movie_results";
+  const results = body?.[resultsKey];
+  if (!Array.isArray(results)) {
+    throw new Error("Invalid TMDB metadata response.");
+  }
+  return results.length ? validateTmdbTitle(results[0], titleKey) : null;
+};
+
+const fetchTmdbTitle = async (endpoint, type, byImdb, language) => {
+  const url = endpoint + (language ? `&language=${language}` : "");
+  const resp = await request("get", url);
+  return parseTmdbResult(resp.body, type, byImdb);
+};
+
+const buildTmdbShowInfo = (type, parsedId, primary, nameSk, nameEn) => {
+  const titleKey = tmdbTitleKey(type);
+  const isSeries = type === "series";
+  return {
+    name: primary[titleKey],
+    nameSk: nameSk?.[titleKey],
+    nameEn: nameEn?.[titleKey],
+    originalName: primary[isSeries ? "original_name" : "original_title"],
+    type,
+    ...(isSeries
+      ? { series: parsedId.series, episode: parsedId.episode, year: null }
+      : { year: primary.release_date?.substring(0, 4) }),
   };
+};
+
+const findInTmdb = async (type, parsedId, byImdb) => {
+  const key = await getTmdbKey();
+  const endpoint = tmdbEndpoint(type, parsedId, byImdb, key);
+  const fetchTitle = (language) =>
+    fetchTmdbTitle(endpoint, type, byImdb, language);
 
   // An optional translation must not make a usable title unavailable.
   const translations = await Promise.allSettled([
@@ -88,25 +117,14 @@ const findInTmdb = async (type, parsedId, byImdb) => {
       return null;
     throw translations[0].reason;
   }
-  let en;
-  if (primary.original_language !== "en") {
-    try {
-      en = await fetchTitle();
-    } catch (e) {
-      // Preserve the localized and original titles when English lookup fails.
-    }
-  }
-  return {
-    name: primary[titleKey],
-    nameSk: sk?.[titleKey],
-    nameEn: en?.[titleKey],
-    originalName:
-      primary[type === "series" ? "original_name" : "original_title"],
-    type,
-    ...(type === "series"
-      ? { series: parsedId.series, episode: parsedId.episode, year: null }
-      : { year: primary.release_date?.substring(0, 4) }),
-  };
+
+  // Preserve the localized and original titles when the English lookup fails.
+  const en =
+    primary.original_language === "en"
+      ? null
+      : await fetchTitle().catch(() => null);
+
+  return buildTmdbShowInfo(type, parsedId, primary, sk, en);
 };
 
 const loadShowInfo = async (type, id) => {

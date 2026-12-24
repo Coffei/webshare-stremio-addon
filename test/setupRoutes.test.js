@@ -52,6 +52,28 @@ test("setup assets are served locally without depending on external stylesheets"
   await request(app).get("/mystatic/configure.js").expect(200);
 });
 
+test.each([
+  { password: "secret" },
+  { login: "   ", password: "secret" },
+  { login: "user" },
+  { login: "user", password: "" },
+  { login: ["user", "other"], password: "secret" },
+  { login: "user", password: ["secret", "other"] },
+])(
+  "rejects incomplete credentials before contacting Webshare: %p",
+  async (body) => {
+    const response = await request(app)
+      .post("/configure")
+      .type("form")
+      .send(body)
+      .expect(200);
+    expect(response.text).toContain("Login credentials are incorrect.");
+    expect(response.text).not.toContain("secret");
+    expect(webshare.saltPassword).not.toHaveBeenCalled();
+    expect(webshare.login).not.toHaveBeenCalled();
+  },
+);
+
 test("failed configuration marks the render as submitted so omitted checkboxes stay unchecked", async () => {
   webshare.saltPassword.mockRejectedValueOnce(new Error("unavailable"));
   await request(app)

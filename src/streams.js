@@ -48,39 +48,37 @@ const cleanTitle = (text) => {
   );
 };
 
+const shouldCompareYears = (item, showInfo) => {
+  if (showInfo.type !== "movie") return false;
+  if (!item.parsedTitle.year || !showInfo.year) return false;
+  // Do not compare years when the title already contains one, e.g. Wonder Woman 1984 (2020).
+  return !ptt.parse(showInfo.originalName).year;
+};
+
 const enhanceItem = (item, showInfo) => {
-  // if there is parsed year of release for found stream, add it to comparison to have better sorting results
-  const titleYear =
-    showInfo.type === "movie" &&
-    item.parsedTitle.year &&
-    showInfo.year &&
-    !ptt.parse(showInfo.originalName).year //if there is year in title, do not compare years e.g. Wonder Woman 1984 (2020)
-      ? `${showInfo.year}`
-      : "";
-  const itemTitleYear =
-    showInfo.type === "movie" &&
-    item.parsedTitle.year &&
-    showInfo.year &&
-    !ptt.parse(showInfo.originalName).year //if there is year in title, do not compare years e.g. Wonder Woman 1984 (2020)
-      ? `${item.parsedTitle.year}`
-      : "";
-
+  // Adding the parsed release year to the comparison improves sorting results.
+  const compareYears = shouldCompareYears(item, showInfo);
+  const titleYear = compareYears ? `${showInfo.year}` : "";
+  const itemTitleYear = compareYears ? `${item.parsedTitle.year}` : "";
   const cleanedItemTitle = cleanTitle(item.parsedTitle.title) + itemTitleYear;
-
-  const title = showInfo.name && normalizeText(showInfo.name + titleYear);
-  const titleSk = showInfo.nameSk && normalizeText(showInfo.nameSk + titleYear);
-  const titleEn = showInfo.nameEn && normalizeText(showInfo.nameEn + titleYear);
-  const titleOriginal =
-    showInfo.originalName && normalizeText(showInfo.originalName + titleYear);
+  const titleWithYear = (title) => title && normalizeText(title + titleYear);
 
   return {
     ...item,
     titleYear,
     itemTitleYear,
     cleanedItemTitle,
-    titles: { title, titleSk, titleEn, titleOriginal },
+    titles: {
+      title: titleWithYear(showInfo.name),
+      titleSk: titleWithYear(showInfo.nameSk),
+      titleEn: titleWithYear(showInfo.nameEn),
+      titleOriginal: titleWithYear(showInfo.originalName),
+    },
   };
 };
+
+const combineTitles = (first, second) =>
+  first && second ? `${first}/${second}` : null;
 
 const calculateMatchScores = (item) => {
   const cleanedItemName = cleanTitle(item.name);
@@ -91,13 +89,13 @@ const calculateMatchScores = (item) => {
     titleOriginal,
     titleSk,
     titleEn,
-    titleSk && titleOriginal && titleSk + "/" + titleOriginal,
-    title && titleOriginal && title + "/" + titleOriginal,
-    titleSk && titleEn && titleSk + "/" + titleEn,
-    title && titleEn && title + "/" + titleEn,
-    titleEn && titleOriginal && titleEn + "/" + titleOriginal,
-    titleOriginal && titleEn && titleOriginal + "/" + titleEn,
-  ].filter((q) => q);
+    combineTitles(titleSk, titleOriginal),
+    combineTitles(title, titleOriginal),
+    combineTitles(titleSk, titleEn),
+    combineTitles(title, titleEn),
+    combineTitles(titleEn, titleOriginal),
+    combineTitles(titleOriginal, titleEn),
+  ].filter(Boolean);
 
   const titleMatch = stringSimilarity.findBestMatch(
     item.cleanedItemTitle,
@@ -140,45 +138,43 @@ const mapToStream = (item, matchScores, token) => {
   };
 };
 
+const hasUsableMatch = (item) => item.strongMatch || item.weakMatch;
+
+const hasCompatibleYear = (item) => {
+  if (!item.itemTitleYear || !item.titleYear) return true;
+  // Allow +/- 1 year tolerance for year comparison, as different databases (TMDB, CSFD, etc.)
+  // may have different release years due to regional premiere differences
+  const yearDiff = Math.abs(
+    parseInt(item.itemTitleYear, 10) - parseInt(item.titleYear, 10),
+  );
+  // Treat unparseable years as compatible rather than dropping results.
+  return Number.isNaN(yearDiff) || yearDiff <= 1;
+};
+
+const hasEpisodeMarkerInTitleAndFilename = (item) =>
+  ["episode", "part"].some(
+    (keyword) =>
+      item.behaviorHints.filename.toLowerCase().includes(keyword) &&
+      Object.values(item.titles).some((title) => title?.includes(keyword)),
+  );
+
 // Filter out items with low match score, exclude TV episodes when searching for movies, exclude
 // protected files, and ensure series match the correct season/episode.
 const shouldIncludeResult = (item, showInfo) => {
-  if (!item.strongMatch && !item.weakMatch) return false;
-  // Allow +/- 1 year tolerance for year comparison, as different databases (TMDB, CSFD, etc.)
-  // may have different release years due to regional premiere differences
-  if (
-    item.itemTitleYear &&
-    item.titleYear &&
-    item.itemTitleYear != "" &&
-    item.titleYear != ""
-  ) {
-    const yearDiff = Math.abs(
-      parseInt(item.itemTitleYear, 10) - parseInt(item.titleYear, 10),
-    );
-    if (yearDiff > 1) return false;
-  }
+  if (!hasUsableMatch(item)) return false;
+  if (!hasCompatibleYear(item)) return false;
 
   // Exclude TV episodes when searching for movies
-  if (
-    showInfo.type == "movie" &&
-    item.SeasonEpisode &&
-    !["episode", "part"].some((keyword) => {
-      return (
-        item.behaviorHints.filename.toLowerCase().includes(keyword) &&
-        Object.values(item.titles).some((title) => title?.includes(keyword))
-      );
-    })
-  ) {
-    return false;
+  if (showInfo.type === "movie") {
+    return !item.SeasonEpisode || hasEpisodeMarkerInTitleAndFilename(item);
   }
 
   // For series, keep only streams with correct season and episode
-  if (
-    showInfo.type == "series" &&
-    (item.SeasonEpisode?.season != showInfo.series ||
-      item.SeasonEpisode?.episode != showInfo.episode)
-  ) {
-    return false;
+  if (showInfo.type === "series") {
+    return (
+      item.SeasonEpisode?.season == showInfo.series &&
+      item.SeasonEpisode?.episode == showInfo.episode
+    );
   }
 
   return true;

@@ -107,6 +107,8 @@ describe("Webshare file availability", () => {
       ident: "ident",
       filename: "Example.S01E02.1080p.CZ.mkv",
       name: "Example S01E02",
+      description:
+        "Example.S01E02.1080p.CZ.mkv\n🌐 CZ\n👍 5 👎 1\n💾 2 GB\nDescription",
       size: 2000000000,
       language: "CZ",
       protected: false,
