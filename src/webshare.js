@@ -4,7 +4,7 @@ const { createTTLCache } = require("./cache");
 const {
   readWebshareResponse,
   requireValue,
-  valueOf,
+  findValue,
 } = require("./webshareResponse");
 const md5 = require("cryptmd5");
 const sha1 = require("sha1");
@@ -53,7 +53,7 @@ const parseSearchFile = (el) => {
     name,
     posVotes,
     negVotes,
-    img: valueOf(el.children, "img"),
+    img: findValue(el.children, "img"),
     size: parseInt(size, 10),
     ...parseFilenameMetadata(name),
     ...fileAvailability(el.children),
@@ -83,15 +83,15 @@ const parseFileInfo = (children) => {
   const file = {
     filename,
     ...parseFilenameMetadata(filename),
-    posVotes: valueOf(children, "positive_votes") || "0",
-    negVotes: valueOf(children, "negative_votes") || "0",
+    posVotes: findValue(children, "positive_votes") || "0",
+    negVotes: findValue(children, "negative_votes") || "0",
     size: readSize(children),
   };
   return {
     ...file,
     name: buildDisplayName(filename, file.parsedTitle),
-    description: formatDescription(file, [valueOf(children, "description")]),
-    stripe: valueOf(children, "stripe"),
+    description: formatDescription(file, [findValue(children, "description")]),
+    stripe: findValue(children, "stripe"),
     ...availability,
   };
 };
@@ -104,7 +104,7 @@ const search = async (query, token) => {
     wst: token,
   });
   return children
-    .filter((el) => el.name == "file")
+    .filter((el) => el.name === "file")
     .filter((el) => isPlayableFile(fileAvailability(el.children)))
     .map(parseSearchFile);
 };

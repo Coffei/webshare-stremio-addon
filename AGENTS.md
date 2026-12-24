@@ -7,11 +7,11 @@ CommonJS Node/Express 5 addon using `stremio-addon-sdk`; no build or typecheck s
 - Run tests: `npm test`
 - Single test file: `npm test -- test/streams.test.js`
 - Single test case: `npm test -- test/streams.test.js -t "pattern"`
-- Format / verify formatting: `npm run format` / `npm run check-formatting` (Prettier default config; pre-commit hook and CI enforce it)
+- Format / lint / verify: `npm run format` / `npm run lint` / `npm run check` (Biome with spaces, width 80; CI enforces `npm run check`)
 - Run server: `npm start` (port `PORT`, default `61613`)
 - Dev mode: `npm run dev` (`node --watch src/server.js --dev`)
 
-CI (`.github/workflows/node.js.yml`) runs `npm ci`, `npm test`, `npm run check-formatting` on Node 22.
+CI (`.github/workflows/node.js.yml`) runs `npm ci`, `npm test`, `npm run check` on Node 22.
 
 ## Architecture
 

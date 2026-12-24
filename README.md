@@ -44,8 +44,8 @@ Follow the usual steps:
 
 See [Stremion Addon SDK](https://github.com/Stremio/stremio-addon-sdk) for more information.
 
-Code is formatted with [Prettier](https://prettier.io/docs/install). Use `npm run format` to format
-the code or `npm run check-formatting` to check for any formatting issues.
+Code is formatted and linted with [Biome](https://biomejs.dev/). Use `npm run format` to format
+the code, `npm run lint` to check for lint issues, or `npm run check` to verify both.
 
 Caches log aggregate summaries at most once per minute when
 accessed. Counts are cumulative for each cache instance: `hits` reuse a completed

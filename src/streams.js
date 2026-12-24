@@ -25,7 +25,7 @@ const getQueries = (info) => {
       [info.name, info.nameSk, info.nameEn, info.originalName].filter((n) => n),
     ),
   );
-  if (info.type == "series") {
+  if (info.type === "series") {
     return names.flatMap((name) => {
       const series = info.series.padStart(2, "0");
       const episode = info.episode.padStart(2, "0");
@@ -33,7 +33,7 @@ const getQueries = (info) => {
     });
   } else {
     // add queries with the release year appended, helps to find relevant files for movies with generic name like Mother (tt1216496) or Soul (tt2948372)
-    names.push(...names.map((name) => name + " " + info.year));
+    names.push(...names.map((name) => `${name} ${info.year}`));
     return names;
   }
 };
@@ -172,8 +172,8 @@ const shouldIncludeResult = (item, showInfo) => {
   // For series, keep only streams with correct season and episode
   if (showInfo.type === "series") {
     return (
-      item.SeasonEpisode?.season == showInfo.series &&
-      item.SeasonEpisode?.episode == showInfo.episode
+      item.SeasonEpisode?.season === Number(showInfo.series) &&
+      item.SeasonEpisode?.episode === Number(showInfo.episode)
     );
   }
 
@@ -185,16 +185,18 @@ const compareStreams = (a, b) => {
     // Compare strong matches by match, positive votes and size. Do not use `fulltextMatch` since we
     // know `match` should provide a better metric here. Using both `match` and `fulltextMatch`
     // leads ot the fact that other criteria are basically ignored.
-    if (a.match != b.match) return b.match - a.match;
-    if (a.posVotes != b.posVotes) return b.posVotes - a.posVotes;
+    if (a.match !== b.match) return b.match - a.match;
+    if (Number(a.posVotes) !== Number(b.posVotes))
+      return Number(b.posVotes) - Number(a.posVotes);
     return b.behaviorHints.videoSize - a.behaviorHints.videoSize;
   } else if (!a.strongMatch && !b.strongMatch) {
     // Compare weak matches by match, fulltextMatch, positive votes and size. Note that `match`
     // below is the strong-threshold but still is the primary indicator of quality.
-    if (a.match != b.match) return b.match - a.match;
-    if (a.fulltextMatch != b.fulltextMatch)
+    if (a.match !== b.match) return b.match - a.match;
+    if (a.fulltextMatch !== b.fulltextMatch)
       return b.fulltextMatch - a.fulltextMatch;
-    if (a.posVotes != b.posVotes) return b.posVotes - a.posVotes;
+    if (Number(a.posVotes) !== Number(b.posVotes))
+      return Number(b.posVotes) - Number(a.posVotes);
     return b.behaviorHints.videoSize - a.behaviorHints.videoSize;
   } else {
     // One is strong and the other is not, compare by match since they definitely won't be the same.

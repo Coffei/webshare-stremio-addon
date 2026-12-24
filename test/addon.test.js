@@ -93,7 +93,7 @@ describe("GET /getUrl/:ident", () => {
 
   it("returns 404 for missing ident param", async () => {
     // Route requires :ident, so /getUrl/ should 404
-    const res = await request(server).get(`/getUrl/`).expect(404);
+    await request(server).get(`/getUrl/`).expect(404);
   });
 });
 

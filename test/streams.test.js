@@ -1,4 +1,4 @@
-const { searchStreams, compareStreams } = require("../src/streams");
+const { searchStreams } = require("../src/streams");
 const webshare = require("../src/webshare");
 
 jest.mock("../src/webshare");

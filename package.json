@@ -6,8 +6,9 @@
     "start": "node src/server.js",
     "dev": "node --watch src/server.js --dev",
     "test": "jest",
-    "format": "prettier . --write",
-    "check-formatting": "prettier . --check"
+    "format": "biome format --write .",
+    "lint": "biome lint .",
+    "check": "biome check ."
   },
   "dependencies": {
     "cryptmd5": "^0.1.2",
@@ -22,8 +23,8 @@
     "string-similarity": "^4.0.4"
   },
   "devDependencies": {
+    "@biomejs/biome": "2.6.12",
     "jest": "^29.7.0",
-    "prettier": "3.10.2",
     "supertest": "^7.3.2"
   }
 }

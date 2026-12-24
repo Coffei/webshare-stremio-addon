@@ -1,6 +1,5 @@
 #!/usr/bin/env node
 
-const { publishToCentral } = require("stremio-addon-sdk");
 const app = require("./addon");
 
 const port = process.env.PORT || 61613;

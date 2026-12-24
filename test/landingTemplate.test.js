@@ -92,7 +92,7 @@ describe("accessible, localized setup page", () => {
   });
 
   test("escapes submitted usernames and manifest attributes without redisplaying passwords", () => {
-    const attack = '\"><img src=x onerror="alert(1)">';
+    const attack = '"><img src=x onerror="alert(1)">';
     const html = landingTemplate(
       { ...manifest, name: attack, contactEmail: attack },
       { message: attack },
@@ -164,7 +164,7 @@ describe("accessible, localized setup page", () => {
   });
 
   test("escapes select values, labels and input identifiers", () => {
-    const attack = '\" onfocus="alert(1)';
+    const attack = '" onfocus="alert(1)';
     const html = landingTemplate({
       ...manifest,
       config: [

@@ -19,11 +19,11 @@ const webshareCodes = {
   FILE_LINK_FATAL_6: "file_private",
 };
 
-const valueOf = (children, name) =>
+const findValue = (children, name) =>
   children.find((node) => node?.name === name)?.value;
 
 const requireValue = (children, name) => {
-  const value = valueOf(children, name);
+  const value = findValue(children, name);
   if (typeof value !== "string" || !value.trim())
     throw new AddonError("service_unavailable");
   return value;
@@ -32,9 +32,9 @@ const requireValue = (children, name) => {
 const readWebshareResponse = (response) => {
   const children = response?.body?.children;
   if (!Array.isArray(children)) throw new AddonError("service_unavailable");
-  const status = valueOf(children, "status");
+  const status = findValue(children, "status");
   if (status !== "OK") {
-    const code = valueOf(children, "code");
+    const code = findValue(children, "code");
     throw new AddonError(
       Object.hasOwn(webshareCodes, code)
         ? webshareCodes[code]
@@ -44,4 +44,4 @@ const readWebshareResponse = (response) => {
   return children;
 };
 
-module.exports = { valueOf, requireValue, readWebshareResponse };
+module.exports = { findValue, requireValue, readWebshareResponse };

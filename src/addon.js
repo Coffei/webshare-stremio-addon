@@ -5,7 +5,7 @@ const { searchStreams } = require("./streams");
 const { withToken, validateToken } = require("./auth");
 const { findShowInfo, findShowInfoInTmdb } = require("./meta");
 const express = require("express");
-const path = require("path");
+const path = require("node:path");
 const landingTemplate = require("./html/landingTemplate");
 const { AddonError, getFailure, isFailureCode } = require("./errors");
 const { logError } = require("./errorLogging");
@@ -27,12 +27,12 @@ const { host, url } = require("./env");
 const { buildStreamMetadata } = require("./streamMetadata");
 const { isPlayableFile } = require("./fileAvailability");
 const { streamUrl } = require("./streamUrl");
-const dev = process.argv.includes("--dev") == 1 ? "Dev" : "";
+const dev = process.argv.includes("--dev") ? "Dev" : "";
 
 // Docs: https://github.com/Stremio/stremio-addon-sdk/blob/master/docs/api/responses/manifest.md
 types = ["movie", "series"];
 const manifest = {
-  id: "community.coffei.webshare" + dev,
+  id: `community.coffei.webshare${dev}`,
   version: pkg.version,
   resources: [
     { name: "stream", types, idPrefixes: ["tt", "coffei.webshare:", "tmdb:"] },
@@ -40,7 +40,7 @@ const manifest = {
     { name: "meta", types, idPrefixes: ["coffei.webshare:"] },
   ],
   types: ["movie", "series"],
-  name: "Webshare.cz" + dev,
+  name: `Webshare.cz${dev}`,
   description: "Simple webshare.cz search and streaming.",
   catalogs: [
     {
@@ -108,7 +108,7 @@ async function searchStreamsForInfo(info, config) {
   return { streams };
 }
 
-builder.defineStreamHandler(async function (args) {
+builder.defineStreamHandler(async (args) => {
   try {
     const code = helpCode(args.id);
     if (code)
@@ -144,10 +144,9 @@ builder.defineStreamHandler(async function (args) {
     logError("Stream request failed:", error);
     return { streams: [recoveryStream(error)] };
   }
-  return { streams: [] };
 });
 
-builder.defineCatalogHandler(async function (args) {
+builder.defineCatalogHandler(async (args) => {
   if (args.config?.enableSearch === false) return { metas: [] };
   try {
     const streams = await withToken(args.config || {}, (token) =>
@@ -168,7 +167,7 @@ builder.defineCatalogHandler(async function (args) {
   }
 });
 
-builder.defineMetaHandler(async function (args) {
+builder.defineMetaHandler(async (args) => {
   try {
     const code = helpCode(args.id);
     if (code) return { meta: recoveryMeta(code, args.type), cacheMaxAge: 0 };

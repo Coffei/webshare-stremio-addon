@@ -29,7 +29,7 @@ test("GET Czech recovery preserves the actual failure without blaming credential
 });
 
 test("failed configuration preserves the selected language and safely retains the username", async () => {
-  const login = '\"><script>alert(1)</script>';
+  const login = '"><script>alert(1)</script>';
   webshare.saltPassword.mockRejectedValueOnce(new Error("unavailable"));
   const response = await request(app)
     .post("/configure")

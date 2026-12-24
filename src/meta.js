@@ -1,7 +1,7 @@
 let tmdbPrivateKey;
 try {
   tmdbPrivateKey = require("../config/keys").tmdbApiKey;
-} catch (e) {}
+} catch {}
 
 const { request } = require("./request");
 const { AddonError } = require("./errors");
@@ -133,7 +133,7 @@ const loadShowInfo = async (type, id) => {
   try {
     const result = await findInTmdb(type, parsedId, true);
     if (result) return result;
-  } catch (e) {
+  } catch {
     // Cinemeta remains available when keys, TMDB or a translation fail.
   }
   return findInCinemeta(type, parsedId);

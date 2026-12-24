@@ -25,9 +25,9 @@ function landingTemplate(
     const title = text[element.key] || element.title;
     const hasError = Boolean(
       error &&
-      (Array.isArray(error.fields)
-        ? error.fields.includes(element.key)
-        : credentialsInvalid && ["login", "password"].includes(element.key)),
+        (Array.isArray(error.fields)
+          ? error.fields.includes(element.key)
+          : credentialsInvalid && ["login", "password"].includes(element.key)),
     );
     const help = text[`${element.key}Help`];
     const describedBy = [
@@ -101,10 +101,7 @@ function landingTemplate(
       return html`<div class="form-element"><label for="${key}">${title}</label>${control}${help ? html`<p class="field-help" id="${key}-help">${help}</p>` : ""}</div>`;
     }
     if (element.type === "checkbox") {
-      const checked = Object.prototype.hasOwnProperty.call(
-        configValues,
-        element.key,
-      )
+      const checked = Object.hasOwn(configValues, element.key)
         ? Boolean(configValues[element.key])
         : !submitted &&
           (element.default === true || element.default === "checked");
