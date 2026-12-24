@@ -180,13 +180,5 @@ const copy = {
 
 const normalizeLanguage = (language) => (language === "cs" ? "cs" : "en");
 const getCopy = (language) => copy[normalizeLanguage(language)];
-const escapeHtml = (value) =>
-  String(value ?? "").replace(
-    /[&<>"']/g,
-    (character) =>
-      ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[
-        character
-      ],
-  );
 
-module.exports = { getCopy, normalizeLanguage, escapeHtml };
+module.exports = { getCopy, normalizeLanguage };

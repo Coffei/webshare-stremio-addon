@@ -2,7 +2,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
 const landingTemplate = require("../src/html/landingTemplate");
-const { escapeHtml } = require("../src/html/setupCopy");
+const { escapeHtml } = require("../src/html/html");
 const { getFailure } = require("../src/errors");
 
 const manifest = {
