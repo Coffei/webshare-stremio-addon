@@ -13,7 +13,7 @@
   "dependencies": {
     "express": "^5.1.0",
     "fast-xml-parser": "^5.12.2",
-    "filesize": "^11.0.36",
+    "filesize": "^11.0.39",
     "form-urlencoded": "^6.1.4",
     "freekeys": "^0.0.4",
     "parse-torrent-title": "^1.4.0",
