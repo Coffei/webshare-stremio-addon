@@ -16,7 +16,7 @@
     "filesize": "^11.0.36",
     "form-urlencoded": "^6.1.4",
     "freekeys": "^0.0.4",
-    "parse-torrent-title": "^1.4.0",
+    "parse-torrent-title": "^2.1.0",
     "stremio-addon-sdk": "1.6.x",
     "string-similarity": "^4.0.4"
   },
