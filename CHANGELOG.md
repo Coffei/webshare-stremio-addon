@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Fix login with passwords containing diacritics or other non-ASCII characters
+
 ## 0.9.0
 
 Setup and playback UX overhaul (thanks to [voronond](https://github.com/voronond)).

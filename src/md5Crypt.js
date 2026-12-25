@@ -29,16 +29,18 @@ const to64 = (data) => {
 };
 
 // MD5-crypt ($1$) compatible with crypt(3), matching webshare.cz's password hashing.
-const md5Crypt = (password, salt) => {
+const md5Crypt = (plainPassword, salt) => {
   const magic = "$1$";
-  const ctx = MD5().update(password + magic + salt);
+  // The algorithm counts bytes, which differ from characters outside ASCII.
+  const password = Buffer.from(plainPassword, "utf8");
+  const ctx = MD5().update(password).update(magic).update(salt);
   let digest = MD5().update(password).update(salt).update(password).digest();
 
   for (let i = 0; i < password.length; i++) {
     ctx.update(digest.subarray(i % 16, (i % 16) + 1));
   }
   for (let i = password.length; i; i >>= 1) {
-    ctx.update((i & 1) === 1 ? "\x00" : password[0]);
+    ctx.update((i & 1) === 1 ? "\x00" : password.subarray(0, 1));
   }
   digest = ctx.digest();
 
