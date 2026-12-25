@@ -4,23 +4,18 @@ const { request: httpRequest } = require("../src/request");
 
 jest.mock("../src/request");
 
-const fields = (values) =>
-  Object.entries(values).map(([name, value]) => ({ name, value }));
 const file = (ident, availability = {}) => ({
-  name: "file",
-  children: fields({
-    ident,
-    name: "Example.2024.1080p.CZ.mkv",
-    size: "2000000000",
-    positive_votes: "5",
-    negative_votes: "1",
-    ...availability,
-  }),
+  ident,
+  name: "Example.2024.1080p.CZ.mkv",
+  size: "2000000000",
+  positive_votes: "5",
+  negative_votes: "1",
+  ...availability,
 });
 const info = (availability = {}) => ({
   statusCode: 200,
   body: {
-    children: fields({
+    response: {
       status: "OK",
       name: "Example.S01E02.1080p.CZ.mkv",
       size: "2000000000",
@@ -28,7 +23,7 @@ const info = (availability = {}) => ({
       negative_votes: "1",
       description: "Description",
       ...availability,
-    }),
+    },
   },
 });
 
@@ -41,17 +36,20 @@ describe("Webshare file availability", () => {
       httpRequest.mockResolvedValue({
         statusCode: 200,
         body: {
-          children: [
-            ...fields({ status: "OK" }),
-            file("protected", { password: "1" }),
-            {
-              name: "file",
-              children: fields({ ident: "removed", removed: "1" }),
-            },
-            file("unavailable", { available: "0" }),
-            file("no-flags"),
-            file("available", { password: "0", removed: "0", available: "1" }),
-          ],
+          response: {
+            status: "OK",
+            file: [
+              file("protected", { password: "1" }),
+              file("removed", { removed: "1" }),
+              file("unavailable", { available: "0" }),
+              file("no-flags"),
+              file("available", {
+                password: "0",
+                removed: "0",
+                available: "1",
+              }),
+            ],
+          },
         },
       });
 
@@ -88,7 +86,7 @@ describe("Webshare file availability", () => {
   ])("does not return playable info for %s", async (code, expectedCode) => {
     httpRequest.mockResolvedValue({
       statusCode: 200,
-      body: { children: fields({ status: "FATAL", code }) },
+      body: { response: { status: "FATAL", code } },
     });
 
     await expect(webshare.getById("ident", "token")).rejects.toMatchObject({

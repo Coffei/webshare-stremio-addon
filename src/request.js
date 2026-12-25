@@ -1,4 +1,4 @@
-const sax = require("sax");
+const { XMLParser, XMLValidator } = require("fast-xml-parser");
 
 const REQUEST_TIMEOUT_MS = 10000;
 const TIMEOUT_CAUSE_CODES = new Set([
@@ -13,34 +13,19 @@ const timeoutError = () => {
   return error;
 };
 
+const xmlParser = new XMLParser({
+  ignoreAttributes: true,
+  parseTagValue: false,
+  parseAttributeValue: false,
+  htmlEntities: true,
+  trimValues: true,
+  transformTagName: (name) => name.toLowerCase(),
+});
+
 const parseXml = (text) => {
-  const stack = [];
-  let root;
-  const parser = sax.parser(true, { trim: true, lowercase: true });
-  parser.onerror = (error) => {
-    throw error;
-  };
-  parser.ontext = parser.oncdata = (value) => {
-    const current = stack[stack.length - 1];
-    if (current) current.value += value;
-  };
-  parser.onopentag = (node) => {
-    const element = {
-      name: node.name || "",
-      value: "",
-      attributes: node.attributes || {},
-      children: [],
-    };
-    const parent = stack[stack.length - 1];
-    if (parent) parent.children.push(element);
-    else root = element;
-    stack.push(element);
-  };
-  parser.onclosetag = () => {
-    stack.pop();
-  };
-  parser.write(text).close();
-  return root;
+  const validation = XMLValidator.validate(text);
+  if (validation !== true) throw new Error(validation.err.msg);
+  return xmlParser.parse(text);
 };
 
 const parseBody = async (response) => {

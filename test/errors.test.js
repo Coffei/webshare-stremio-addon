@@ -4,14 +4,13 @@ const { AddonError, classifyError } = require("../src/errors");
 
 jest.mock("../src/request");
 
-const xml = (...children) => ({ statusCode: 200, body: { children } });
-const node = (name, value) => ({ name, value });
+const xml = (fields) => ({ statusCode: 200, body: { response: fields } });
 const fatal = (code) =>
-  xml(
-    node("status", "FATAL"),
-    node("code", code),
-    node("message", "SECRET token=do-not-display"),
-  );
+  xml({
+    status: "FATAL",
+    code,
+    message: "SECRET token=do-not-display",
+  });
 
 beforeEach(() => {
   jest.resetAllMocks();
@@ -94,7 +93,7 @@ test.each([
 ])(
   "rejects a successful status with a missing required %s payload",
   async (invoke) => {
-    httpRequest.mockResolvedValue(xml(node("status", "OK")));
+    httpRequest.mockResolvedValue(xml({ status: "OK" }));
     await expect(invoke()).rejects.toMatchObject({
       code: "service_unavailable",
     });
@@ -104,7 +103,7 @@ test.each([
 test("rejects malformed XML and search responses missing a status", async () => {
   httpRequest
     .mockResolvedValueOnce({ statusCode: 200, body: "not XML" })
-    .mockResolvedValueOnce(xml());
+    .mockResolvedValueOnce(xml({}));
   await expect(webshare.login("user", "digest")).rejects.toMatchObject({
     code: "service_unavailable",
   });
@@ -114,9 +113,7 @@ test("rejects malformed XML and search responses missing a status", async () => 
 });
 
 test("form encodes username characters before requesting a salt", async () => {
-  httpRequest.mockResolvedValue(
-    xml(node("status", "OK"), node("salt", "abcd1234")),
-  );
+  httpRequest.mockResolvedValue(xml({ status: "OK", salt: "abcd1234" }));
   await webshare.saltPassword("user+name@example.com&extra=value", "password");
   expect(
     new URLSearchParams(httpRequest.mock.calls[0][2]).get("username_or_email"),

@@ -11,19 +11,16 @@ test("search returns raw results from API", async () => {
   const mockResponse = {
     statusCode: 200,
     body: {
-      children: [
-        { name: "status", value: "OK" },
-        {
-          name: "file",
-          children: [
-            { name: "ident", value: "abc123" },
-            { name: "name", value: "Test.Movie.2024.mkv" },
-            { name: "size", value: "1000000" },
-            { name: "positive_votes", value: "5" },
-            { name: "negative_votes", value: "1" },
-          ],
+      response: {
+        status: "OK",
+        file: {
+          ident: "abc123",
+          name: "Test.Movie.2024.mkv",
+          size: "1000000",
+          positive_votes: "5",
+          negative_votes: "1",
         },
-      ],
+      },
     },
   };
 
@@ -53,16 +50,10 @@ test.each(["ident", "name", "size", "positive_votes", "negative_votes"])(
     httpRequest.mockResolvedValue({
       statusCode: 200,
       body: {
-        children: [
-          { name: "status", value: "OK" },
-          {
-            name: "file",
-            children: Object.entries(fields).map(([name, value]) => ({
-              name,
-              value,
-            })),
-          },
-        ],
+        response: {
+          status: "OK",
+          file: fields,
+        },
       },
     });
     await expect(webshare.search("example", "token")).rejects.toMatchObject({
@@ -75,10 +66,7 @@ test("password is salted properly", async () => {
   const mockResponse = {
     statusCode: 200,
     body: {
-      children: [
-        { name: "status", value: "OK" },
-        { name: "salt", value: "tEKKLoRT" },
-      ],
+      response: { status: "OK", salt: "tEKKLoRT" },
     },
   };
   httpRequest.mockImplementation(() => mockResponse);
@@ -91,10 +79,7 @@ test("long password can be salted", async () => {
   const mockResponse = {
     statusCode: 200,
     body: {
-      children: [
-        { name: "status", value: "OK" },
-        { name: "salt", value: "123" },
-      ],
+      response: { status: "OK", salt: "123" },
     },
   };
   httpRequest.mockImplementation(() => mockResponse);
@@ -114,10 +99,10 @@ describe("playback link responses", () => {
   const fileLinkResponse = (link) => ({
     statusCode: 200,
     body: {
-      children: [
-        { name: "status", value: "OK" },
-        ...(link === undefined ? [] : [{ name: "link", value: link }]),
-      ],
+      response: {
+        status: "OK",
+        ...(link === undefined ? {} : { link }),
+      },
     },
   });
 
@@ -146,10 +131,7 @@ describe("playback link responses", () => {
     httpRequest.mockResolvedValue({
       statusCode: 200,
       body: {
-        children: [
-          { name: "status", value: "FATAL" },
-          { name: "code", value: "FILE_LINK_FATAL_1" },
-        ],
+        response: { status: "FATAL", code: "FILE_LINK_FATAL_1" },
       },
     });
 

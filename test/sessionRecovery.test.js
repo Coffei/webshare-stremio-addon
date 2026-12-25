@@ -12,9 +12,7 @@ jest.mock("../src/meta", () => ({
 
 const xml = (fields) => ({
   statusCode: 200,
-  body: {
-    children: Object.entries(fields).map(([name, value]) => ({ name, value })),
-  },
+  body: { response: fields },
 });
 const denied = () =>
   xml({ status: "FATAL", code: "GET_USER_DATA_1", message: "Access denied." });

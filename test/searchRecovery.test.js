@@ -10,18 +10,22 @@ const info = {
   year: "2024",
 };
 const file = {
-  name: "file",
-  children: [
-    { name: "ident", value: "123" },
-    { name: "name", value: "Example.2024.1080p.mkv" },
-    { name: "size", value: "2000000000" },
-    { name: "positive_votes", value: "1" },
-    { name: "negative_votes", value: "0" },
-  ],
+  ident: "123",
+  name: "Example.2024.1080p.mkv",
+  size: "2000000000",
+  positive_votes: "1",
+  negative_votes: "0",
 };
-const response = (children) => ({
+const response = (files = []) => ({
   statusCode: 200,
-  body: { children: [{ name: "status", value: "OK" }, ...children] },
+  body: {
+    response: {
+      status: "OK",
+      ...(files.length === 0
+        ? {}
+        : { file: files.length === 1 ? files[0] : files }),
+    },
+  },
 });
 
 beforeEach(() => jest.resetAllMocks());
@@ -41,20 +45,17 @@ test("throws when every query fails", async () => {
 });
 
 test("preserves a genuine no-results response", async () => {
-  httpRequest.mockResolvedValue(response([{ name: "status", value: "OK" }]));
+  httpRequest.mockResolvedValue(response());
   await expect(searchStreams(info, "token")).resolves.toEqual([]);
 });
 
 test.each([
-  { statusCode: 503, body: { children: [] } },
+  { statusCode: 503, body: { response: {} } },
   { statusCode: 200, body: {} },
   {
     statusCode: 200,
     body: {
-      children: [
-        { name: "status", value: "FATAL" },
-        { name: "code", value: "UNKNOWN_ERROR" },
-      ],
+      response: { status: "FATAL", code: "UNKNOWN_ERROR" },
     },
   },
 ])(

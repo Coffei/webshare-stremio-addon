@@ -63,7 +63,7 @@ test("parses JSON and XML responses and sends request options", async () => {
     .mockResolvedValueOnce(
       response(
         200,
-        "<response><status>OK</status><file><ident>abc</ident></file></response>",
+        "<response><status>OK</status><size>42</size><file><ident>abc</ident></file></response>",
         "text/xml; charset=utf-8",
       ),
     );
@@ -80,31 +80,31 @@ test("parses JSON and XML responses and sends request options", async () => {
   ).resolves.toEqual({
     statusCode: 200,
     body: {
-      name: "response",
-      value: "",
-      attributes: {},
-      children: [
-        {
-          name: "status",
-          value: "OK",
-          attributes: {},
-          children: [],
-        },
-        {
-          name: "file",
-          value: "",
-          attributes: {},
-          children: [
-            { name: "ident", value: "abc", attributes: {}, children: [] },
-          ],
-        },
-      ],
+      response: {
+        status: "OK",
+        size: "42",
+        file: { ident: "abc" },
+      },
     },
   });
   expect(fetch.mock.calls[1][1]).toMatchObject({
     method: "POST",
     body: "a=1",
     headers: { "content-type": "application/x-www-form-urlencoded" },
+  });
+});
+
+test("decodes numeric XML character references", async () => {
+  fetch.mockResolvedValue(
+    response(
+      200,
+      "<response><name>&#65;&#x42;&#233;&#x1F600;</name></response>",
+      "text/xml",
+    ),
+  );
+  await expect(request("get", "https://upstream.example/")).resolves.toEqual({
+    statusCode: 200,
+    body: { response: { name: "ABé😀" } },
   });
 });
 

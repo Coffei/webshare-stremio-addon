@@ -4,9 +4,7 @@ jest.mock("../src/request");
 
 const xml = (fields) => ({
   statusCode: 200,
-  body: {
-    children: Object.entries(fields).map(([name, value]) => ({ name, value })),
-  },
+  body: { response: fields },
 });
 let now;
 beforeEach(() => {

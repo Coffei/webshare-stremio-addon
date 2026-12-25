@@ -19,29 +19,26 @@ const webshareCodes = {
   FILE_LINK_FATAL_6: "file_private",
 };
 
-const findValue = (children, name) =>
-  children.find((node) => node?.name === name)?.value;
-
-const requireValue = (children, name) => {
-  const value = findValue(children, name);
+const requireValue = (fields, name) => {
+  const value = fields?.[name];
   if (typeof value !== "string" || !value.trim())
     throw new AddonError("service_unavailable");
   return value;
 };
 
 const readWebshareResponse = (response) => {
-  const children = response?.body?.children;
-  if (!Array.isArray(children)) throw new AddonError("service_unavailable");
-  const status = findValue(children, "status");
-  if (status !== "OK") {
-    const code = findValue(children, "code");
+  const fields = response?.body?.response;
+  if (!fields || typeof fields !== "object" || Array.isArray(fields))
+    throw new AddonError("service_unavailable");
+  if (fields.status !== "OK") {
+    const code = fields.code;
     throw new AddonError(
       Object.hasOwn(webshareCodes, code)
         ? webshareCodes[code]
         : "service_unavailable",
     );
   }
-  return children;
+  return fields;
 };
 
-module.exports = { findValue, requireValue, readWebshareResponse };
+module.exports = { requireValue, readWebshareResponse };

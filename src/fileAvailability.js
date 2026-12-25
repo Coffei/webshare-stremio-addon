@@ -1,15 +1,13 @@
-const { findValue } = require("./webshareResponse");
-
 const isTrue = (value) => value === true || value === 1 || value === "1";
 const isFalse = (value) => value === false || value === 0 || value === "0";
 
 // The API's file_info flags are optional in search results. An omitted flag
 // must not hide a potentially playable file. https://webshare.cz/apidoc/
-const fileAvailability = (children) => {
-  const available = findValue(children, "available");
+const fileAvailability = (fields) => {
+  const available = fields?.available;
   return {
-    protected: isTrue(findValue(children, "password")),
-    removed: isTrue(findValue(children, "removed")),
+    protected: isTrue(fields?.password),
+    removed: isTrue(fields?.removed),
     available: available == null ? undefined : !isFalse(available),
   };
 };

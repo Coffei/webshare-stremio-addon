@@ -3,14 +3,11 @@ const { request: httpRequest } = require("../src/request");
 jest.mock("../src/request");
 
 const file = (ident, name, size = "1000000000", votes = "1") => ({
-  name: "file",
-  children: [
-    { name: "ident", value: ident },
-    { name: "name", value: name },
-    { name: "size", value: size },
-    { name: "positive_votes", value: votes },
-    { name: "negative_votes", value: "0" },
-  ],
+  ident,
+  name,
+  size,
+  positive_votes: votes,
+  negative_votes: "0",
 });
 const info = {
   name: "Miracle Man",
@@ -21,7 +18,12 @@ const info = {
 const respond = (files) =>
   httpRequest.mockImplementation(() => ({
     statusCode: 200,
-    body: { children: [{ name: "status", value: "OK" }, ...files] },
+    body: {
+      response: {
+        status: "OK",
+        file: files.length === 1 ? files[0] : files,
+      },
+    },
   }));
 
 test("saved language preference changes the first relevant stream while retaining fallback languages", async () => {
@@ -199,7 +201,7 @@ test("quality preferences precede language preference among equally relevant mat
 
 test("quality preferences retain playable fallbacks and exclude unavailable files", async () => {
   const removed = file("removed", "Miracle.Man.2024.720p.CZ.mkv");
-  removed.children.push({ name: "removed", value: "1" });
+  removed.removed = "1";
   respond([
     removed,
     file("fallback", "Miracle.Man.2024.2160p.CZ.mkv", "2000000000"),

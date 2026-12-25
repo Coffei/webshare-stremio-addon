@@ -47,11 +47,10 @@ test("parses a real XML response", async () => {
       await expect(request("get", url)).resolves.toMatchObject({
         statusCode: 200,
         body: {
-          name: "response",
-          children: [
-            { name: "status", value: "OK" },
-            { name: "ident", value: "abc" },
-          ],
+          response: {
+            status: "OK",
+            ident: "abc",
+          },
         },
       });
     },
