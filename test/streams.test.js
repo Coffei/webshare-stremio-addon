@@ -716,6 +716,47 @@ describe("stream items are enhanced with few fields", () => {
     expect(results[0].parsedTitle).toBe("the matrix1999");
   });
 
+  test.each([
+    {
+      title: "Mad Max: Fury Road",
+      year: "2015",
+      filename: "Mad.Max.Fury.Road.2015.1080p.BluRay.x264.mkv",
+      cleanedTitle: "mad max fury road2015",
+    },
+    {
+      title: "A Max Story",
+      year: "2020",
+      filename: "A.Max.Story.2020.1080p.BluRay.x264.mkv",
+      cleanedTitle: "a max story2020",
+    },
+    {
+      title: "Charlotte's Web",
+      year: "2006",
+      filename: "Charlottes.Web.2006.1080p.WEB.mkv",
+      cleanedTitle: "charlottes web2006",
+    },
+  ])(
+    "does not truncate parsed titles containing service or source words: $title",
+    async ({ title, year, filename, cleanedTitle }) => {
+      const showInfo = {
+        name: title,
+        nameSk: null,
+        nameEn: title,
+        originalName: title,
+        type: "movie",
+        year,
+      };
+      mockSearch([file("1", filename, "2000000000", "10", "0")]);
+
+      const results = await searchStreams(showInfo, null);
+
+      expect(results).toHaveLength(1);
+      expect(results[0].parsedTitle).toBe(cleanedTitle);
+      expect(results[0].strongMatch).toBe(true);
+      expect(results[0].name).toBe("Webshare ✅ · 1080p");
+    },
+  );
+
   test("titles", async () => {
     const showInfo = {
       name: "Matice",
