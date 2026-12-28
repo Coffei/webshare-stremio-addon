@@ -19,7 +19,7 @@ CI (`.github/workflows/node.js.yml`) runs `npm ci`, `npm test`, `npm run check` 
 - `src/addon.js` owns the manifest, Stremio stream/catalog/meta handlers, and custom routes (`/`, `/configure`, `/getUrl/:ident`).
 - `src/webshare.js` wraps the Webshare XML API; `src/meta.js` resolves titles via TMDB then Cinemeta; `src/streams.js` ranks/filters search results; `src/auth.js` handles login/session caching and retry.
 - `src/errors.js` is the single source of user-facing error codes/messages (`AddonError(code)` + `classifyError`); recovery links/templates live in `src/recovery.js`, `src/html/`.
-- `--dev` is detected from `process.argv` in `src/env.js` and `src/addon.js`: it switches manifest ID/name and advertised URLs to localhost. Production URLs are hardcoded to the Beamup host. README's `npm start -- --install` is stale; no such flag exists.
+- `--dev` is detected from `process.argv` in `src/env.js` and `src/addon.js`: it switches manifest ID/name and advertised URLs to localhost. Production URLs are hardcoded to `ws-stremio.jotr.cz`.
 - `config/keys.js` is optional and gitignored (template: `config/keys.js.sample`). Without a TMDB key, `meta.js` tries `freekeys`, then Cinemeta.
 
 ## Testing gotchas

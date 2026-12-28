@@ -13,12 +13,10 @@ Feel free to open up issues if you find any issues.
 
 ## How can I use it?
 
-This addon is submitted to the community addon catalog. To install, just go Addons -> Community and search for `Webshare.cz`.
+The addon runs at https://ws-stremio.jotr.cz. You can install it from there.
 
-Alternative is to follow the link https://20317bf4c6c6-webshare-stremio-addon.baby-beamup.club/ and install from there.
-
-Backup server, in case the official one above does not work, is located at
-https://webshare-stremio-addon-fly.fly.dev. Only use it in case the main does not work.
+The original server at https://20317bf4c6c6-webshare-stremio-addon.baby-beamup.club will no longer
+be updated, and will likely cease operation at some point.
 
 You need to have valid Webshare.cz credentials and a premium account.
 
@@ -40,7 +38,8 @@ Follow the usual steps:
 - install dependencies - `npm install`
 - create file `config/keys.js` from template `config/keys.js.sample` and fill in TMDB API key. This
   is not required but some features might require the API key to be present and working.
-- install the addon in local stremio instance - `npm start -- --install`
+- run the addon locally - `npm run dev`, then open http://localhost:61613 to configure and install
+  it
 
 See [Stremion Addon SDK](https://github.com/Stremio/stremio-addon-sdk) for more information.
 

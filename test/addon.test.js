@@ -301,7 +301,7 @@ describe("Stream search handler", () => {
           videoSize: 2000000000,
           bingeGroup: "WebshareStremio|CZ|1080p|WEB-DL",
         },
-        url: `https://20317bf4c6c6-webshare-stremio-addon.baby-beamup.club/getUrl/123?token=${wsToken}`,
+        url: `https://ws-stremio.jotr.cz/getUrl/123?token=${wsToken}`,
       },
     ]);
 
