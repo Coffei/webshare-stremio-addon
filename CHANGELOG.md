@@ -1,8 +1,16 @@
 # Changelog
 
-## Unreleased
+## 0.9.1
 
-- Fix login with passwords containing diacritics or other non-ASCII characters
+- Fixed Webshare login for passwords containing diacritics or other non-ASCII characters.
+- Switched to a new production URL https://ws-stremio.jotr.cz
+- Internal improvements
+  - Replaced the cryptmd5 and sha1 packages with a native node:crypto implementation of MD5-crypt.
+  - Replaced needle with native fetch for upstream requests, including timeout/abort and error-code handling.
+  - Added fast-xml-parser and changed Webshare XML responses to be parsed directly into plain objects.
+  - Added shared HTML document shell and safe interpolation helpers.
+  - Replaced Prettier with Biome for formatting and linting.
+  - Upgraded Jest to v30, Supertest to 7.3.2, filesize to v11, and refreshed other dependencies.
 
 ## 0.9.0
 
