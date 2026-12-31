@@ -1,0 +1,66 @@
+# Version control and tooling
+.git
+.github/
+.claude/
+.fallow/
+.idea/
+.vscode/
+*.swp
+*.swo
+biome.json
+AGENTS.md
+
+# Docs and repo files
+*.md
+LICENSE
+fly.toml
+Dockerfile
+.dockerignore
+.gitignore
+
+# Tests
+test/
+
+# Dependency directories
+node_modules/
+npm-debug.log
+yarn-debug.log
+yarn-error.log
+.pnp
+.pnp.js
+
+# Environment variables and secrets
+.env*
+
+# Build outputs
+dist/
+build/
+out/
+
+# Coverage directory used by tools like istanbul
+coverage/
+
+# Logs
+logs
+*.log
+
+# Runtime data
+pids
+*.pid
+*.seed
+*.pid.lock
+
+# Optional npm cache directory
+.npm
+
+# Optional eslint cache
+.eslintcache
+
+# Optional REPL history
+.node_repl_history
+
+# Output of 'npm pack'
+*.tgz
+
+# Yarn Integrity file
+.yarn-integrity
