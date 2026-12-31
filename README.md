@@ -36,8 +36,8 @@ account credentials.
 Follow the usual steps:
 
 - install dependencies - `npm install`
-- create file `config/keys.js` from template `config/keys.js.sample` and fill in TMDB API key. This
-  is not required but some features might require the API key to be present and working.
+- optionally set the `TMDB_API_KEY` environment variable to a TMDB API key. This is not required
+  but some features might require the API key to be present and working.
 - run the addon locally - `npm run dev`, then open http://localhost:61613 to configure and install
   it
 

@@ -1,7 +1,4 @@
-let tmdbPrivateKey;
-try {
-  tmdbPrivateKey = require("../config/keys").tmdbApiKey;
-} catch {}
+const tmdbApiKey = process.env.TMDB_API_KEY;
 
 const { request } = require("./request");
 const { AddonError } = require("./errors");
@@ -13,7 +10,7 @@ const metadataCache = createTTLCache({
 });
 
 const getTmdbKey = async () => {
-  const key = tmdbPrivateKey || (await require("freekeys")())?.tmdb_key;
+  const key = tmdbApiKey || (await require("freekeys")())?.tmdb_key;
   if (!key) throw new Error("TMDB metadata is temporarily unavailable.");
   return key;
 };

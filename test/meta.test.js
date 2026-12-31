@@ -600,3 +600,32 @@ describe("meta.js", () => {
     });
   });
 });
+
+describe("TMDB API key configuration", () => {
+  const originalKey = process.env.TMDB_API_KEY;
+
+  afterEach(() => {
+    if (originalKey === undefined) delete process.env.TMDB_API_KEY;
+    else process.env.TMDB_API_KEY = originalKey;
+  });
+
+  it("uses TMDB_API_KEY from the environment", async () => {
+    process.env.TMDB_API_KEY = "env-key";
+    let meta;
+    jest.isolateModules(() => {
+      meta = require("../src/meta");
+    });
+    httpRequest.mockResolvedValue({
+      statusCode: 200,
+      body: {
+        title: "Test movie",
+        release_date: "2024-01-02",
+        original_language: "en",
+      },
+    });
+
+    await meta.findShowInfoInTmdb("movie", "123");
+
+    expect(httpRequest.mock.calls[0][1]).toContain("api_key=env-key");
+  });
+});
