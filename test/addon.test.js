@@ -301,7 +301,7 @@ describe("Stream search handler", () => {
           videoSize: 2000000000,
           bingeGroup: "WebshareStremio|CZ|1080p|WEB-DL",
         },
-        url: `https://ws-stremio.jotr.cz/getUrl/123?token=${wsToken}`,
+        url: `http://localhost:61613/getUrl/123?token=${wsToken}`,
       },
     ]);
 
